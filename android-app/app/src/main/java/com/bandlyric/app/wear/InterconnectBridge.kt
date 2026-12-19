@@ -18,7 +18,7 @@ interface InterconnectBridge {
     fun connect(launchApp: Boolean)
     fun sendRawJson(json: String)
     fun clearPendingQueue()
-    fun setCommandListener(listener: (action: String, songId: String) -> Unit)
+    fun setCommandListener(listener: (action: String, data: JSONObject) -> Unit)
     fun setStatusListener(listener: (WearStatus) -> Unit)
     fun currentStatus(): WearStatus
 }
@@ -73,10 +73,22 @@ class XiaomiInterconnectBridge : InterconnectBridge {
     @Volatile
     private var okCount: Int = 0
 
-    private var commandListener: ((String, String) -> Unit)? = null
+    @Volatile
+    private var rxCount: Int = 0
+
+    @Volatile
+    private var lastRx: String = ""
+
+    @Volatile
+    private var registeredNodeId: String? = null
+
+    // Strong reference so the dynamic proxy is never garbage-collected
+    private var activeMessageListener: Any? = null
+
+    private var commandListener: ((String, JSONObject) -> Unit)? = null
     private var statusListener: ((WearStatus) -> Unit)? = null
 
-    override fun setCommandListener(listener: (action: String, songId: String) -> Unit) {
+    override fun setCommandListener(listener: (action: String, data: JSONObject) -> Unit) {
         commandListener = listener
     }
 
@@ -91,6 +103,8 @@ class XiaomiInterconnectBridge : InterconnectBridge {
         nodeId = nodeId.orEmpty(),
         sentCount = sentCount,
         okCount = okCount,
+        rxCount = rxCount,
+        lastRx = lastRx,
         lastError = lastError
     )
 
@@ -286,22 +300,35 @@ class XiaomiInterconnectBridge : InterconnectBridge {
             return
         }
         try {
-            val add = findMethod(api.javaClass, "addListener", 2)
-                ?: run {
-                    failConnect("找不到 addListener API")
-                    return
+            val add = findMethod(api.javaClass, "addListener", 2) { p ->
+                p[0] == String::class.java && p[1].isInterface
+            } ?: run {
+                failConnect("找不到 addListener API")
+                return
+            }
+            // Idempotent cleanup before re-registering (matches BandQQ pattern so callbacks never duplicate)
+            if (registeredNodeId == id) {
+                try {
+                    findMethod(api.javaClass, "removeListener", 1) { p ->
+                        p[0] == String::class.java
+                    }?.invoke(api, id)
+                } catch (_: Throwable) {
                 }
+                registeredNodeId = null
+            }
             val listenerIface = add.parameterTypes[1]
             val listenerProxy = createMessageListenerProxy(listenerIface)
                 ?: run {
                     failConnect("无法创建消息监听代理")
                     return
                 }
+            activeMessageListener = listenerProxy
             val task = add.invoke(api, id, listenerProxy)
             attachTaskCallback(task) { _, error ->
                 if (error != null) {
                     val lower = error.toString().lowercase()
                     if (lower.contains("already registered") || lower.contains("you have registered") || lower.contains("已注册")) {
+                        registeredNodeId = id
                         markReady()
                     } else if (isSignatureError(error)) {
                         failSignature("addListener", error)
@@ -310,6 +337,7 @@ class XiaomiInterconnectBridge : InterconnectBridge {
                     }
                     return@attachTaskCallback
                 }
+                registeredNodeId = id
                 markReady()
             }
         } catch (t: Throwable) {
@@ -324,7 +352,7 @@ class XiaomiInterconnectBridge : InterconnectBridge {
         lastError = ""
         emitStatus()
         // Ask service to push fresh song metadata/cover/lyrics upon connection
-        commandListener?.invoke("request_sync", "")
+        commandListener?.invoke("request_sync", JSONObject())
     }
 
     private fun failConnect(reason: String) {
@@ -464,17 +492,39 @@ class XiaomiInterconnectBridge : InterconnectBridge {
         }
     }
 
-    private fun handleIncomingMessage(json: String) {
-        Log.d(TAG, "RX: $json")
-        val obj = JSONObject(json)
-        if (obj.optString("type") == "command") {
-            val data = obj.optJSONObject("data") ?: return
-            val action = data.optString("action", "")
-            val songId = data.optString("songId", "")
-            if (action.isNotBlank()) {
-                commandListener?.invoke(action, songId)
+    private fun handleIncomingMessage(rawJson: String) {
+        Log.d(TAG, "RX: $rawJson")
+        val trimmed = rawJson.trim()
+        val obj = try {
+            val first = JSONObject(trimmed)
+            first
+        } catch (_: Throwable) {
+            // Unwrap possible double-encoded JSON string from Vela interconnect.send()
+            try {
+                val unwrapped = org.json.JSONTokener(trimmed).nextValue()
+                when (unwrapped) {
+                    is JSONObject -> unwrapped
+                    is String -> JSONObject(unwrapped)
+                    else -> return
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "Failed to parse band message: $trimmed", t)
+                return
             }
         }
+        rxCount++
+        if (obj.optString("type") == "command") {
+            val data = obj.optJSONObject("data") ?: JSONObject()
+            val action = data.optString("action", "")
+            if (action.isNotBlank()) {
+                lastRx = action
+                emitStatus()
+                commandListener?.invoke(action, data)
+                return
+            }
+        }
+        lastRx = obj.optString("type", "unknown").take(32)
+        emitStatus()
     }
 
     private fun attachTaskCallback(task: Any?, callback: (Any?, Throwable?) -> Unit) {
@@ -665,6 +715,7 @@ object ProtocolEncoder {
             put("isLiked", snapshot.isLiked)
             put("canLike", snapshot.canLike)
             put("hasCover", snapshot.hasCover)
+            put("volumePct", snapshot.volumePct)
         }
         return wrap("song_meta", data)
     }
@@ -729,8 +780,16 @@ object ProtocolEncoder {
             put("durationMs", snapshot.durationMs)
             put("isLiked", snapshot.isLiked)
             put("canLike", snapshot.canLike)
+            put("volumePct", snapshot.volumePct)
         }
         return wrap("playback_state", data)
+    }
+
+    fun volumeResult(volumePct: Int): String {
+        val data = JSONObject().apply {
+            put("volumePct", volumePct)
+        }
+        return wrap("volume_result", data)
     }
 
     fun likeResult(songId: String, ok: Boolean, isLiked: Boolean, message: String): String {

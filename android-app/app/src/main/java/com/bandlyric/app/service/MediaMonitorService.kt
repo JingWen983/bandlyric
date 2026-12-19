@@ -4,6 +4,7 @@ import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.Rating
 import android.media.session.MediaController
@@ -23,6 +24,7 @@ import com.bandlyric.app.model.WearStatus
 import com.bandlyric.app.wear.InterconnectBridge
 import com.bandlyric.app.wear.ProtocolEncoder
 import com.bandlyric.app.wear.XiaomiInterconnectBridge
+import org.json.JSONObject
 
 class MediaMonitorService : NotificationListenerService() {
 
@@ -33,6 +35,7 @@ class MediaMonitorService : NotificationListenerService() {
     private var activeController: MediaController? = null
     private var lastSyncedSongId: String? = null
     private var lastSentLyricRaw: String? = null
+    private var lastFullSyncElapsedMs: Long = 0L
     private var lastSnapshot: NowPlayingSnapshot? = null
 
     private val sessionsChangedListener =
@@ -67,8 +70,8 @@ class MediaMonitorService : NotificationListenerService() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        wearBridge.setCommandListener { action, _ ->
-            handler.post { handleRemoteCommand(action) }
+        wearBridge.setCommandListener { action, data ->
+            handler.post { handleRemoteCommand(action, data) }
         }
         wearBridge.setStatusListener { status ->
             wearStatusListener?.invoke(status)
@@ -155,10 +158,15 @@ class MediaMonitorService : NotificationListenerService() {
         syncAll(forceFull = true)
     }
 
-    fun handleRemoteCommand(action: String) {
+    fun handleRemoteCommand(action: String, data: JSONObject = JSONObject()) {
         val ctrl = activeController
         when (action) {
-            "request_sync" -> syncAll(forceFull = true)
+            "request_sync" -> {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastFullSyncElapsedMs < 1_500L) return
+                lastFullSyncElapsedMs = now
+                resendCurrentSong()
+            }
             "play_pause" -> {
                 if (ctrl == null) return
                 if (isPlaying(ctrl.playbackState)) {
@@ -166,10 +174,49 @@ class MediaMonitorService : NotificationListenerService() {
                 } else {
                     ctrl.transportControls.play()
                 }
+                handler.postDelayed({ syncPlaybackStateOnly() }, 400L)
             }
             "prev" -> ctrl?.transportControls?.skipToPrevious()
             "next" -> ctrl?.transportControls?.skipToNext()
             "toggle_like" -> toggleLike()
+            "seek_rel" -> {
+                if (ctrl == null) return
+                val deltaMs = data.optLong("deltaMs", 0L)
+                if (deltaMs == 0L) return
+                val durationMs = ctrl.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L)
+                    ?: (lastSnapshot?.durationMs ?: 0L)
+                val currentPos = estimatePositionMs(ctrl.playbackState, durationMs)
+                val targetPos = (currentPos + deltaMs).coerceAtLeast(0L).let {
+                    if (durationMs > 0L) it.coerceAtMost(durationMs) else it
+                }
+                ctrl.transportControls.seekTo(targetPos)
+                handler.postDelayed({ syncPlaybackStateOnly() }, 300L)
+            }
+            "volume_up" -> adjustMusicVolume(AudioManager.ADJUST_RAISE)
+            "volume_down" -> adjustMusicVolume(AudioManager.ADJUST_LOWER)
+        }
+    }
+
+    private fun adjustMusicVolume(direction: Int) {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
+            val pct = readMusicVolumePct()
+            lastSnapshot = lastSnapshot?.copy(volumePct = pct)
+            wearBridge.sendRawJson(ProtocolEncoder.volumeResult(pct))
+        } catch (t: Throwable) {
+            Log.w(TAG, "Adjust volume failed", t)
+        }
+    }
+
+    private fun readMusicVolumePct(): Int {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
+            ((cur * 100f) / max).toInt()
+        } catch (_: Throwable) {
+            -1
         }
     }
 
@@ -289,6 +336,7 @@ class MediaMonitorService : NotificationListenerService() {
             isLiked = likeInfo.isLiked,
             canLike = likeInfo.canLike,
             hasCover = bitmap != null,
+            volumePct = readMusicVolumePct(),
             lyricCount = parsedLyric?.lines?.size ?: 0,
             firstLyricPreview = parsedLyric?.lines?.firstOrNull()?.text ?: ""
         )
@@ -298,6 +346,7 @@ class MediaMonitorService : NotificationListenerService() {
         val songChanged = forceFull || songId != lastSyncedSongId
         val coverEnabled = isSendCoverEnabled()
         if (songChanged) {
+            lastFullSyncElapsedMs = SystemClock.elapsedRealtime()
             lastSyncedSongId = songId
             val metaSnapshot = snapshot.copy(hasCover = coverEnabled && bitmap != null)
             wearBridge.sendRawJson(ProtocolEncoder.songMeta(metaSnapshot))
@@ -351,7 +400,8 @@ class MediaMonitorService : NotificationListenerService() {
             positionMs = positionMs,
             isPlaying = isPlaying(state),
             isLiked = likeInfo.isLiked,
-            canLike = likeInfo.canLike
+            canLike = likeInfo.canLike,
+            volumePct = readMusicVolumePct()
         )
         lastSnapshot = updated
         snapshotListener?.invoke(updated)

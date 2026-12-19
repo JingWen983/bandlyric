@@ -23,18 +23,22 @@
       <text class="lyric-next">{{nextLine}}</text>
     </div>
 
-    <!-- Progress bar -->
+    <!-- Progress bar (tap left/right time labels for -15s / +15s seek) -->
     <div class="progress-section">
       <div class="progress-track">
         <div class="progress-fill" style="width: {{progressPercent}}%;"></div>
       </div>
       <div class="time-row">
-        <text class="time-text">{{posText}}</text>
-        <text class="time-text">{{durText}}</text>
+        <div class="time-tap" onclick="onSeekBack">
+          <text class="time-text">{{posText}} -15s</text>
+        </div>
+        <div class="time-tap" onclick="onSeekForward">
+          <text class="time-text">+15s {{durText}}</text>
+        </div>
       </div>
     </div>
 
-    <!-- Bottom controls -->
+    <!-- Primary playback & favorite controls -->
     <div class="controls">
       <div class="ctrl-btn" onclick="onPrev">
         <text class="ctrl-icon">⏮</text>
@@ -47,6 +51,20 @@
       </div>
       <div class="ctrl-btn {{isLiked ? 'ctrl-liked' : ''}}" onclick="onToggleLike">
         <text class="ctrl-icon {{isLiked ? 'icon-liked' : ''}}">{{isLiked ? '♥' : '♡'}}</text>
+      </div>
+    </div>
+
+    <!-- Phone volume & sync utility bar -->
+    <div class="util-row">
+      <div class="util-btn" onclick="onVolumeDown">
+        <text class="util-icon">−</text>
+      </div>
+      <text class="vol-text">{{volumeText}}</text>
+      <div class="util-btn" onclick="onVolumeUp">
+        <text class="util-icon">+</text>
+      </div>
+      <div class="util-btn util-sync" onclick="onRequestSync">
+        <text class="util-icon">↻</text>
       </div>
     </div>
 
@@ -247,6 +265,8 @@ export default {
     progressPercent: 0,
     posText: '00:00',
     durText: '00:00',
+    volumePct: -1,
+    volumeText: '音量 --',
     toastText: '',
     tickTimer: null,
     toastTimer: null
@@ -325,19 +345,34 @@ export default {
     }
   },
 
-  sendCommand(action) {
+  sendCommand(action, extra, userInitiated, onFail) {
     if (!conn) {
+      if (userInitiated) {
+        this.showToast('未连接手机')
+      }
+      if (onFail) onFail()
       return
     }
     try {
       conn.send({
-        data: buildCommand(action, this.songId),
+        data: buildCommand(action, this.songId, extra),
+        success: () => {
+          this.connected = true
+        },
         fail: (data, code) => {
           console.warn('[BandLyric] Send failed:', action, code, data)
+          if (userInitiated) {
+            this.showToast('发送失败:' + (code !== undefined ? code : ''))
+          }
+          if (onFail) onFail()
         }
       })
     } catch (e) {
       console.warn('[BandLyric] Send exception:', e)
+      if (userInitiated) {
+        this.showToast('发送异常')
+      }
+      if (onFail) onFail()
     }
   },
 
@@ -377,6 +412,9 @@ export default {
       case 'like_result':
         this.onLikeResult(data)
         break
+      case 'volume_result':
+        this.onVolumeResult(data)
+        break
       default:
         break
     }
@@ -393,6 +431,9 @@ export default {
     this.isPlaying = !!data.isPlaying
     this.isLiked = !!data.isLiked
     this.canLike = !!data.canLike
+    if (typeof data.volumePct === 'number' && data.volumePct >= 0) {
+      this.updateVolume(data.volumePct)
+    }
 
     if (isNewSong) {
       lyricLines = []
@@ -589,8 +630,24 @@ export default {
     if (typeof data.canLike === 'boolean') {
       this.canLike = data.canLike
     }
+    if (typeof data.volumePct === 'number' && data.volumePct >= 0) {
+      this.updateVolume(data.volumePct)
+    }
     this.updateProgressUI()
     this.syncLyricLine()
+  },
+
+  updateVolume(pct) {
+    const clamped = Math.min(100, Math.max(0, Math.round(pct)))
+    this.volumePct = clamped
+    this.volumeText = '音量 ' + clamped + '%'
+  },
+
+  onVolumeResult(data) {
+    if (data && typeof data.volumePct === 'number' && data.volumePct >= 0) {
+      this.updateVolume(data.volumePct)
+      this.showToast(this.volumeText)
+    }
   },
 
   onLikeResult(data) {
@@ -658,24 +715,62 @@ export default {
 
   onPrev() {
     this.haptic()
-    this.sendCommand('prev')
+    this.sendCommand('prev', null, true)
   },
 
   onPlayPause() {
     this.haptic()
-    this.isPlaying = !this.isPlaying
+    const prevPlaying = this.isPlaying
+    this.isPlaying = !prevPlaying
     this.anchorTs = Date.now()
-    this.sendCommand('play_pause')
+    this.sendCommand('play_pause', null, true, () => {
+      this.isPlaying = prevPlaying
+    })
   },
 
   onNext() {
     this.haptic()
-    this.sendCommand('next')
+    this.sendCommand('next', null, true)
   },
 
   onToggleLike() {
     this.haptic()
-    this.sendCommand('toggle_like')
+    this.sendCommand('toggle_like', null, true)
+  },
+
+  onSeekBack() {
+    this.haptic()
+    this.positionMs = Math.max(0, this.positionMs - 15000)
+    this.anchorTs = Date.now()
+    this.updateProgressUI()
+    this.syncLyricLine()
+    this.sendCommand('seek_rel', { deltaMs: -15000 }, true)
+  },
+
+  onSeekForward() {
+    this.haptic()
+    const nextPos = this.positionMs + 15000
+    this.positionMs = this.durationMs > 0 ? Math.min(this.durationMs, nextPos) : nextPos
+    this.anchorTs = Date.now()
+    this.updateProgressUI()
+    this.syncLyricLine()
+    this.sendCommand('seek_rel', { deltaMs: 15000 }, true)
+  },
+
+  onVolumeDown() {
+    this.haptic()
+    this.sendCommand('volume_down', null, true)
+  },
+
+  onVolumeUp() {
+    this.haptic()
+    this.sendCommand('volume_up', null, true)
+  },
+
+  onRequestSync() {
+    this.haptic()
+    this.showToast('正在同步…')
+    this.sendCommand('request_sync', null, true)
   }
 }
 </script>
@@ -686,14 +781,14 @@ export default {
   height: 480px;
   background-color: #09090d;
   flex-direction: column;
-  padding: 20px 18px 18px 18px;
+  padding: 16px 16px 14px 16px;
   justify-content: space-between;
 }
 
 .header {
   flex-direction: row;
   align-items: center;
-  height: 82px;
+  height: 76px;
 }
 
 .cover-wrap {
@@ -810,11 +905,11 @@ export default {
 
 .progress-section {
   flex-direction: column;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .progress-track {
-  width: 300px;
+  width: 304px;
   height: 6px;
   border-radius: 3px;
   background-color: #262632;
@@ -829,11 +924,15 @@ export default {
 .time-row {
   flex-direction: row;
   justify-content: space-between;
-  margin-top: 6px;
+  margin-top: 4px;
+}
+
+.time-tap {
+  padding: 4px 2px;
 }
 
 .time-text {
-  font-size: 15px;
+  font-size: 14px;
   color: #8b8fa3;
 }
 
@@ -841,7 +940,7 @@ export default {
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
-  height: 68px;
+  height: 66px;
 }
 
 .ctrl-btn {
@@ -855,8 +954,8 @@ export default {
 
 .ctrl-main {
   width: 72px;
-  height: 72px;
-  border-radius: 36px;
+  height: 66px;
+  border-radius: 33px;
   background-color: #ff4d6d;
 }
 
@@ -865,12 +964,12 @@ export default {
 }
 
 .ctrl-icon {
-  font-size: 26px;
+  font-size: 25px;
   color: #e5e7eb;
 }
 
 .ctrl-icon-main {
-  font-size: 28px;
+  font-size: 26px;
   color: #ffffff;
 }
 
@@ -878,9 +977,42 @@ export default {
   color: #ff4d6d;
 }
 
+.util-row {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  height: 46px;
+  margin-top: 8px;
+}
+
+.util-btn {
+  width: 56px;
+  height: 42px;
+  border-radius: 14px;
+  background-color: #171721;
+  justify-content: center;
+  align-items: center;
+}
+
+.util-sync {
+  background-color: #1f2233;
+}
+
+.util-icon {
+  font-size: 22px;
+  font-weight: bold;
+  color: #d1d5db;
+}
+
+.vol-text {
+  font-size: 16px;
+  color: #9ba1b4;
+  text-align: center;
+}
+
 .toast {
   position: fixed;
-  bottom: 94px;
+  bottom: 126px;
   left: 68px;
   width: 200px;
   padding: 8px 14px;

@@ -2,25 +2,43 @@
  * Protocol & lyric timing helpers for BandLyric (Xiaomi Vela)
  */
 
-export function buildCommand(action, songId) {
-  return JSON.stringify({
+/**
+ * Returns a plain JS object matching Xiaomi Vela interconnect.send() convention
+ * (matches official open-vela interconnect_image_demo).
+ */
+export function buildCommand(action, songId, extra) {
+  const data = {
+    action: action,
+    songId: songId || ''
+  }
+  if (extra && typeof extra === 'object') {
+    for (const key in extra) {
+      if (Object.prototype.hasOwnProperty.call(extra, key)) {
+        data[key] = extra[key]
+      }
+    }
+  }
+  return {
     type: 'command',
     ts: Date.now(),
-    data: {
-      action: action,
-      songId: songId || ''
-    }
-  })
+    data: data
+  }
 }
 
 export function safeParseMessage(raw) {
   try {
-    const str = typeof raw === 'string' ? raw : String(raw || '')
-    const obj = JSON.parse(str)
-    if (!obj || typeof obj.type !== 'string') {
+    let val = raw
+    if (typeof val === 'string') {
+      val = JSON.parse(val)
+    }
+    // Handle possible double-encoded JSON string
+    if (typeof val === 'string') {
+      val = JSON.parse(val)
+    }
+    if (!val || typeof val !== 'object' || typeof val.type !== 'string') {
       return null
     }
-    return obj
+    return val
   } catch (e) {
     console.warn('[BandLyric] Invalid JSON message:', e)
     return null

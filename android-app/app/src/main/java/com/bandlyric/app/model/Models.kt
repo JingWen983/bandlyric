@@ -25,6 +25,7 @@ data class NowPlayingSnapshot(
     val isLiked: Boolean,
     val canLike: Boolean,
     val hasCover: Boolean,
+    val volumePct: Int,
     val lyricCount: Int,
     val firstLyricPreview: String
 )
@@ -35,5 +36,7 @@ data class WearStatus(
     val nodeId: String,
     val sentCount: Int,
     val okCount: Int,
+    val rxCount: Int,
+    val lastRx: String,
     val lastError: String
 )

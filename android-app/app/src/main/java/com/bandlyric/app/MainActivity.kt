@@ -133,8 +133,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderWearStatus(status: WearStatus) {
         val node = if (status.nodeId.isNotBlank()) status.nodeId else "（无）"
+        val rx = if (status.lastRx.isNotBlank()) " (${status.lastRx})" else ""
         val err = if (status.lastError.isNotBlank()) "\n错误：${status.lastError}" else ""
-        tvWearStatus.text = "手环互联：${status.state}\n节点：$node | 已发/成功：${status.sentCount}/${status.okCount}$err"
+        tvWearStatus.text = "手环互联：${status.state}\n" +
+            "节点：$node\n" +
+            "已发/成功：${status.sentCount}/${status.okCount} | 已收指令：${status.rxCount}$rx$err"
     }
 
     private fun renderSnapshot(snapshot: NowPlayingSnapshot) {
