@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -23,6 +24,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvLyricPreview: TextView
     private lateinit var tvLikeStatus: TextView
     private lateinit var tvDiagnostic: TextView
+    private lateinit var switchSendCover: Switch
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,6 +36,18 @@ class MainActivity : AppCompatActivity() {
         tvLyricPreview = findViewById(R.id.tvLyricPreview)
         tvLikeStatus = findViewById(R.id.tvLikeStatus)
         tvDiagnostic = findViewById(R.id.tvDiagnostic)
+        switchSendCover = findViewById(R.id.switchSendCover)
+
+        val prefs = getSharedPreferences("bandlyric_prefs", Context.MODE_PRIVATE)
+        switchSendCover.isChecked = prefs.getBoolean("send_cover", true)
+        switchSendCover.setOnCheckedChangeListener { _, isChecked ->
+            val svc = MediaMonitorService.instance
+            if (svc != null) {
+                svc.setSendCoverEnabled(isChecked)
+            } else {
+                prefs.edit().putBoolean("send_cover", isChecked).apply()
+            }
+        }
 
         findViewById<Button>(R.id.btnOpenPermission).setOnClickListener {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))

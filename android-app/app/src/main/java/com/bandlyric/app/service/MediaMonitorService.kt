@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadata
+import android.media.Rating
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
@@ -124,7 +125,21 @@ class MediaMonitorService : NotificationListenerService() {
         wearBridge.connect(launchApp = launchApp)
     }
 
+    fun isSendCoverEnabled(): Boolean {
+        return getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(PREF_SEND_COVER, true)
+    }
+
+    fun setSendCoverEnabled(enabled: Boolean) {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(PREF_SEND_COVER, enabled)
+            .apply()
+    }
+
     fun resendCurrentSong() {
+        wearBridge.clearPendingQueue()
+        lastSentLyricRaw = null
         syncAll(forceFull = true)
     }
 
@@ -269,11 +284,13 @@ class MediaMonitorService : NotificationListenerService() {
         snapshotListener?.invoke(snapshot)
 
         val songChanged = forceFull || songId != lastSyncedSongId
+        val coverEnabled = isSendCoverEnabled()
         if (songChanged) {
             lastSyncedSongId = songId
-            wearBridge.sendRawJson(ProtocolEncoder.songMeta(snapshot))
+            val metaSnapshot = snapshot.copy(hasCover = coverEnabled && bitmap != null)
+            wearBridge.sendRawJson(ProtocolEncoder.songMeta(metaSnapshot))
 
-            if (bitmap != null) {
+            if (coverEnabled && bitmap != null) {
                 val chunks = CoverCompressor.compressAndChunk(bitmap)
                 chunks.forEachIndexed { index, chunk ->
                     wearBridge.sendRawJson(
@@ -287,7 +304,9 @@ class MediaMonitorService : NotificationListenerService() {
 
         if (parsedLyric != null && parsedLyric.lines.isNotEmpty() && (songChanged || rawLyricInfo != lastSentLyricRaw)) {
             lastSentLyricRaw = rawLyricInfo
-            wearBridge.sendRawJson(ProtocolEncoder.lyricData(songId, parsedLyric.lines))
+            ProtocolEncoder.lyricDataChunks(songId, parsedLyric.lines).forEach { frame ->
+                wearBridge.sendRawJson(frame)
+            }
         }
     }
 
@@ -334,13 +353,13 @@ class MediaMonitorService : NotificationListenerService() {
         if (customAction != null) {
             try {
                 ctrl.transportControls.sendCustomAction(customAction, null)
-                val guessedLiked = !isLikedLabel("${customAction.action} ${customAction.name}")
+                val nextLiked = !(lastSnapshot?.isLiked ?: false)
                 wearBridge.sendRawJson(
                     ProtocolEncoder.likeResult(
                         songId,
                         true,
-                        guessedLiked,
-                        if (guessedLiked) "已收藏" else "已取消收藏"
+                        nextLiked,
+                        if (nextLiked) "已收藏" else "已取消收藏"
                     )
                 )
                 handler.postDelayed({ syncPlaybackStateOnly() }, 600L)
@@ -379,6 +398,17 @@ class MediaMonitorService : NotificationListenerService() {
     private data class LikeInfo(val canLike: Boolean, val isLiked: Boolean)
 
     private fun detectLikeState(state: PlaybackState?, metadata: MediaMetadata?): LikeInfo {
+        // Priority 1: METADATA_KEY_USER_RATING (NetEase Cloud Music reports Rating:style=1 rating=1.0 when liked)
+        val userRating = try {
+            metadata?.getRating(MediaMetadata.METADATA_KEY_USER_RATING)
+        } catch (_: Throwable) {
+            null
+        }
+        val canTrigger = findLikeCustomAction(state) != null || findLikeNotificationAction() != null
+        if (userRating != null && userRating.ratingStyle == Rating.RATING_HEART) {
+            return LikeInfo(canLike = canTrigger, isLiked = userRating.hasHeart())
+        }
+        // Priority 2: Fallback to label inspection when rating is absent
         val custom = findLikeCustomAction(state)
         if (custom != null) {
             val label = "${custom.action} ${custom.name}"
@@ -389,22 +419,18 @@ class MediaMonitorService : NotificationListenerService() {
             val label = notifAction.title?.toString().orEmpty()
             return LikeInfo(canLike = true, isLiked = isLikedLabel(label))
         }
-        val userRating = try {
-            metadata?.getRating(MediaMetadata.METADATA_KEY_USER_RATING)
-        } catch (_: Throwable) {
-            null
-        }
-        if (userRating != null && userRating.hasHeart()) {
-            return LikeInfo(canLike = true, isLiked = userRating.isRated)
-        }
         return LikeInfo(canLike = false, isLiked = false)
     }
 
     private fun findLikeCustomAction(state: PlaybackState?): PlaybackState.CustomAction? {
-        return state?.customActions?.firstOrNull { action ->
-            val key = "${action.action} ${action.name}".lowercase()
-            LIKE_KEYWORDS.any { key.contains(it) }
-        }
+        val actions = state?.customActions ?: return null
+        // Prefer NetEase's native STAR action first, then generic COLLECT/like keywords
+        return actions.firstOrNull { it.action.equals(NETEASE_STAR_ACTION, ignoreCase = true) }
+            ?: actions.firstOrNull { it.action.equals(UCAR_COLLECT_ACTION, ignoreCase = true) }
+            ?: actions.firstOrNull { action ->
+                val key = "${action.action} ${action.name}".lowercase()
+                LIKE_KEYWORDS.any { key.contains(it) }
+            }
     }
 
     private fun findNetEaseNotification(): StatusBarNotification? {
@@ -449,8 +475,12 @@ class MediaMonitorService : NotificationListenerService() {
     companion object {
         private const val TAG = "BandLyricService"
         private const val NETEASE_PACKAGE = "com.netease.cloudmusic"
+        private const val NETEASE_STAR_ACTION = "com.netease.cloudmusic.STAR"
+        private const val UCAR_COLLECT_ACTION = "ucar.media.action.COLLECT"
         private const val KEY_LYRIC_INFO = "lyricInfo"
         private const val CALIBRATION_INTERVAL_MS = 5000L
+        private const val PREFS_NAME = "bandlyric_prefs"
+        private const val PREF_SEND_COVER = "send_cover"
 
         private val LIKE_KEYWORDS = listOf(
             "收藏", "喜欢", "红心", "like", "love", "heart", "favor"

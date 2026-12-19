@@ -60,6 +60,21 @@ import vibrator from '@system.vibrator'
 import brightness from '@system.brightness'
 import { buildCommand, safeParseMessage, findActiveLyricIndex, formatTime } from '../../common/protocol'
 
+// Non-reactive module-level buffers to keep Xiaomi Vela QuickJS heap usage tiny
+const MAX_COVER_CHUNKS = 12
+const MAX_COVER_BASE64_LEN = 12000
+const MAX_LYRIC_CHUNKS = 20
+
+let coverChunks = []
+let coverExpected = 0
+let coverSongId = ''
+let coverMime = 'image/jpeg'
+
+let lyricChunks = []
+let lyricExpected = 0
+let lyricSongId = ''
+let lyricLines = []
+
 export default {
   private: {
     connected: false,
@@ -74,11 +89,6 @@ export default {
     isLiked: false,
     canLike: false,
     coverUri: '',
-    coverChunks: [],
-    coverExpected: 0,
-    coverSongId: '',
-    coverMime: 'image/jpeg',
-    lines: [],
     activeIndex: -1,
     prevLine: '',
     currLine: '暂无歌词',
@@ -235,7 +245,8 @@ export default {
     this.canLike = !!data.canLike
 
     if (isNewSong) {
-      this.lines = []
+      lyricLines = []
+      this.resetLyricBuffer(this.songId, 0)
       this.activeIndex = -1
       this.prevLine = ''
       this.currLine = '歌词加载中…'
@@ -245,15 +256,23 @@ export default {
         this.coverUri = ''
       }
       this.resetCoverBuffer(this.songId, 'image/jpeg', 0)
+    } else if (!data.hasCover) {
+      this.coverUri = ''
     }
     this.updateProgressUI()
   },
 
   resetCoverBuffer(songId, mime, total) {
-    this.coverSongId = songId || ''
-    this.coverMime = mime || 'image/jpeg'
-    this.coverExpected = Number(total) || 0
-    this.coverChunks = []
+    coverSongId = songId || ''
+    coverMime = mime || 'image/jpeg'
+    coverExpected = Number(total) || 0
+    coverChunks = []
+  },
+
+  resetLyricBuffer(songId, total) {
+    lyricSongId = songId || ''
+    lyricExpected = Number(total) || 0
+    lyricChunks = []
   },
 
   onCoverChunk(data) {
@@ -262,23 +281,32 @@ export default {
     }
     const index = Number(data.index) || 0
     const total = Number(data.total) || 0
-    if (total <= 0 || !data.chunk) {
+    if (total <= 0 || total > MAX_COVER_CHUNKS || index < 0 || index >= total || !data.chunk) {
       return
     }
-    if (this.coverSongId !== data.songId || this.coverExpected !== total) {
+    if (coverSongId !== data.songId || coverExpected !== total) {
       this.resetCoverBuffer(data.songId, data.mime, total)
     }
-    this.coverChunks[index] = data.chunk
+    coverChunks[index] = data.chunk
 
     let received = 0
+    let totalLen = 0
     for (let i = 0; i < total; i++) {
-      if (typeof this.coverChunks[i] === 'string') {
+      if (typeof coverChunks[i] === 'string') {
         received++
+        totalLen += coverChunks[i].length
       }
     }
+    if (totalLen > MAX_COVER_BASE64_LEN) {
+      // Safety cap to avoid Vela OOM / watchdog reboot
+      coverChunks = []
+      this.coverUri = ''
+      return
+    }
     if (received === total) {
-      this.coverUri = 'data:' + this.coverMime + ';base64,' + this.coverChunks.join('')
-      this.coverChunks = []
+      const joined = coverChunks.join('')
+      coverChunks = []
+      this.coverUri = 'data:' + coverMime + ';base64,' + joined
     }
   },
 
@@ -286,9 +314,45 @@ export default {
     if (!data || (data.songId && data.songId !== this.songId)) {
       return
     }
-    this.lines = Array.isArray(data.lines) ? data.lines : []
+    const batch = Array.isArray(data.lines) ? data.lines : []
+    const total = Number(data.total) || 1
+    const index = Number(data.index) || 0
+    if (total <= 1) {
+      lyricLines = batch
+      this.applyLoadedLyrics()
+      return
+    }
+    if (total > MAX_LYRIC_CHUNKS || index < 0 || index >= total) {
+      return
+    }
+    if (lyricSongId !== data.songId || lyricExpected !== total) {
+      this.resetLyricBuffer(data.songId, total)
+    }
+    lyricChunks[index] = batch
+
+    let received = 0
+    for (let i = 0; i < total; i++) {
+      if (Array.isArray(lyricChunks[i])) {
+        received++
+      }
+    }
+    if (received === total) {
+      const merged = []
+      for (let i = 0; i < total; i++) {
+        const part = lyricChunks[i]
+        for (let j = 0; j < part.length; j++) {
+          merged.push(part[j])
+        }
+      }
+      lyricChunks = []
+      lyricLines = merged
+      this.applyLoadedLyrics()
+    }
+  },
+
+  applyLoadedLyrics() {
     this.activeIndex = -1
-    if (this.lines.length === 0) {
+    if (lyricLines.length === 0) {
       this.prevLine = ''
       this.currLine = '暂无歌词'
       this.currTrans = ''
@@ -362,23 +426,23 @@ export default {
   },
 
   syncLyricLine() {
-    if (!this.lines || this.lines.length === 0) {
+    if (!lyricLines || lyricLines.length === 0) {
       return
     }
-    const idx = findActiveLyricIndex(this.lines, this.positionMs)
+    const idx = findActiveLyricIndex(lyricLines, this.positionMs)
     if (idx === this.activeIndex) {
       return
     }
     this.activeIndex = idx
-    this.prevLine = idx > 0 ? (this.lines[idx - 1].text || '') : ''
+    this.prevLine = idx > 0 ? (lyricLines[idx - 1].text || '') : ''
     if (idx >= 0) {
-      this.currLine = this.lines[idx].text || ''
-      this.currTrans = this.lines[idx].tr || ''
-      this.nextLine = idx + 1 < this.lines.length ? (this.lines[idx + 1].text || '') : ''
+      this.currLine = lyricLines[idx].text || ''
+      this.currTrans = lyricLines[idx].tr || ''
+      this.nextLine = idx + 1 < lyricLines.length ? (lyricLines[idx + 1].text || '') : ''
     } else {
-      this.currLine = this.lines[0].text || ''
-      this.currTrans = this.lines[0].tr || ''
-      this.nextLine = this.lines.length > 1 ? (this.lines[1].text || '') : ''
+      this.currLine = lyricLines[0].text || ''
+      this.currTrans = lyricLines[0].tr || ''
+      this.nextLine = lyricLines.length > 1 ? (lyricLines[1].text || '') : ''
     }
   },
 

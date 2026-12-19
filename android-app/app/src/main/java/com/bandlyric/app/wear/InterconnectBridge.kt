@@ -17,6 +17,7 @@ interface InterconnectBridge {
     fun init(context: Context): Boolean
     fun connect(launchApp: Boolean)
     fun sendRawJson(json: String)
+    fun clearPendingQueue()
     fun setCommandListener(listener: (action: String, songId: String) -> Unit)
     fun setStatusListener(listener: (WearStatus) -> Unit)
     fun currentStatus(): WearStatus
@@ -42,6 +43,8 @@ class XiaomiInterconnectBridge : InterconnectBridge {
     private val sendExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "BandLyric-WearTX").apply { isDaemon = true }
     }
+    private val sendQueue = java.util.concurrent.LinkedBlockingQueue<String>()
+    private val queueDraining = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private var appContext: Context? = null
     private var nodeApi: Any? = null
@@ -342,43 +345,85 @@ class XiaomiInterconnectBridge : InterconnectBridge {
         emitStatus()
     }
 
+    override fun clearPendingQueue() {
+        sendQueue.clear()
+    }
+
     override fun sendRawJson(json: String) {
-        val api = messageApi ?: return
-        val id = nodeId ?: return
-        val bytes = json.toByteArray(StandardCharsets.UTF_8)
-        sendExecutor.execute {
-            try {
+        if (messageApi == null || nodeId == null) return
+        // Bound queue size to prevent flooding BLE/wearable daemon on rapid clicks
+        if (sendQueue.size >= MAX_QUEUE_SIZE) {
+            sendQueue.poll()
+        }
+        sendQueue.offer(json)
+        if (queueDraining.compareAndSet(false, true)) {
+            sendExecutor.execute { drainSendQueue() }
+        }
+    }
+
+    private fun drainSendQueue() {
+        try {
+            while (true) {
+                val json = sendQueue.poll() ?: break
+                val api = messageApi ?: break
+                val id = nodeId ?: break
+                val bytes = json.toByteArray(StandardCharsets.UTF_8)
+                if (bytes.size > MAX_SINGLE_MESSAGE_BYTES) {
+                    Log.w(TAG, "Dropping oversized frame (${bytes.size} bytes)")
+                    continue
+                }
                 val send = findMethod(api.javaClass, "sendMessage", 2) { p ->
                     p[0] == String::class.java &&
                         (p[1] == ByteArray::class.java || p[1] == String::class.java)
                 } ?: run {
                     lastError = "找不到 sendMessage API"
                     emitStatus()
-                    return@execute
+                    continue
                 }
                 val payload: Any = if (send.parameterTypes[1] == String::class.java) json else bytes
                 sentCount++
-                val task = send.invoke(api, id, payload)
-                attachTaskCallback(task) { _, error ->
-                    if (error != null) {
-                        if (isSignatureError(error)) {
-                            failSignature("sendMessage", error)
-                        } else {
-                            lastError = "发送失败: ${shortError(error)}"
-                            Log.w(TAG, lastError)
-                            emitStatus()
+                val latch = java.util.concurrent.CountDownLatch(1)
+                try {
+                    val task = send.invoke(api, id, payload)
+                    attachTaskCallback(task) { _, error ->
+                        try {
+                            if (error != null) {
+                                if (isSignatureError(error)) {
+                                    failSignature("sendMessage", error)
+                                    sendQueue.clear()
+                                } else {
+                                    lastError = "发送失败: ${shortError(error)}"
+                                    Log.w(TAG, lastError)
+                                    emitStatus()
+                                }
+                            } else {
+                                okCount++
+                                ready = true
+                                stateText = "已连接手环"
+                                emitStatus()
+                            }
+                        } finally {
+                            latch.countDown()
                         }
-                        return@attachTaskCallback
                     }
-                    okCount++
-                    ready = true
-                    stateText = "已连接手环"
+                    latch.await(SEND_ACK_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                } catch (t: Throwable) {
+                    lastError = "sendMessage 异常: ${shortError(t)}"
+                    Log.w(TAG, lastError, t)
                     emitStatus()
                 }
-            } catch (t: Throwable) {
-                lastError = "sendMessage 异常: ${shortError(t)}"
-                Log.w(TAG, lastError, t)
-                emitStatus()
+                // Gentle pacing so Xiaomi Band 9 Pro BLE/Vela heap never spikes
+                try {
+                    Thread.sleep(SEND_PACE_MS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
+        } finally {
+            queueDraining.set(false)
+            if (sendQueue.isNotEmpty() && queueDraining.compareAndSet(false, true)) {
+                sendExecutor.execute { drainSendQueue() }
             }
         }
     }
@@ -598,6 +643,10 @@ class XiaomiInterconnectBridge : InterconnectBridge {
     companion object {
         private const val TAG = "BandLyricWear"
         const val WEAR_ENTRY_ROUTE = "/pages/index"
+        private const val MAX_QUEUE_SIZE = 24
+        private const val MAX_SINGLE_MESSAGE_BYTES = 2_048
+        private const val SEND_ACK_TIMEOUT_MS = 2_500L
+        private const val SEND_PACE_MS = 180L
     }
 }
 
@@ -630,22 +679,45 @@ object ProtocolEncoder {
         return wrap("cover_data", data)
     }
 
-    fun lyricData(songId: String, lines: List<LyricLine>): String {
-        val arr = JSONArray()
-        for (line in lines) {
-            arr.put(JSONObject().apply {
-                put("t", line.timeMs)
-                put("text", line.text)
-                if (!line.translation.isNullOrBlank()) {
-                    put("tr", line.translation)
-                }
-            })
+    fun lyricDataChunks(songId: String, lines: List<LyricLine>, maxFrameBytes: Int = 1_400): List<String> {
+        if (lines.isEmpty()) return emptyList()
+        val limited = lines.take(160)
+        val batches = mutableListOf<List<LyricLine>>()
+        var current = mutableListOf<LyricLine>()
+        var estBytes = 120
+        for (line in limited) {
+            val itemBytes = 32 + line.text.toByteArray(StandardCharsets.UTF_8).size +
+                (line.translation?.toByteArray(StandardCharsets.UTF_8)?.size ?: 0)
+            if (current.isNotEmpty() && estBytes + itemBytes > maxFrameBytes) {
+                batches.add(current)
+                current = mutableListOf()
+                estBytes = 120
+            }
+            current.add(line)
+            estBytes += itemBytes
         }
-        val data = JSONObject().apply {
-            put("songId", songId)
-            put("lines", arr)
+        if (current.isNotEmpty()) {
+            batches.add(current)
         }
-        return wrap("lyric_data", data)
+        return batches.mapIndexed { index, batch ->
+            val arr = JSONArray()
+            for (line in batch) {
+                arr.put(JSONObject().apply {
+                    put("t", line.timeMs)
+                    put("text", line.text)
+                    if (!line.translation.isNullOrBlank()) {
+                        put("tr", line.translation)
+                    }
+                })
+            }
+            val data = JSONObject().apply {
+                put("songId", songId)
+                put("index", index)
+                put("total", batches.size)
+                put("lines", arr)
+            }
+            wrap("lyric_data", data)
+        }
     }
 
     fun playbackState(snapshot: NowPlayingSnapshot): String {
