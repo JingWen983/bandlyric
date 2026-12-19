@@ -5,7 +5,7 @@
       <div class="cover-wrap">
         <image if="{{coverUri}}" class="cover" src="{{coverUri}}"></image>
         <div if="{{!coverUri}}" class="cover-placeholder">
-          <text class="cover-placeholder-text">♪</text>
+          <image class="cover-note-icon" src="/common/icons/music_note.png"></image>
         </div>
       </div>
       <div class="meta">
@@ -38,33 +38,35 @@
       </div>
     </div>
 
-    <!-- Primary playback & favorite controls -->
+    <!-- Primary playback & favorite controls (PNG icons so band font coverage is never an issue) -->
     <div class="controls">
       <div class="ctrl-btn" onclick="onPrev">
-        <text class="ctrl-icon">⏮</text>
+        <image class="ctrl-img" src="/common/icons/prev.png"></image>
       </div>
       <div class="ctrl-btn ctrl-main" onclick="onPlayPause">
-        <text class="ctrl-icon-main">{{isPlaying ? '⏸' : '▶'}}</text>
+        <image if="{{isPlaying}}" class="ctrl-img-main" src="/common/icons/pause.png"></image>
+        <image if="{{!isPlaying}}" class="ctrl-img-main" src="/common/icons/play.png"></image>
       </div>
       <div class="ctrl-btn" onclick="onNext">
-        <text class="ctrl-icon">⏭</text>
+        <image class="ctrl-img" src="/common/icons/next.png"></image>
       </div>
       <div class="ctrl-btn {{isLiked ? 'ctrl-liked' : ''}}" onclick="onToggleLike">
-        <text class="ctrl-icon {{isLiked ? 'icon-liked' : ''}}">{{isLiked ? '♥' : '♡'}}</text>
+        <image if="{{isLiked}}" class="ctrl-img" src="/common/icons/heart_filled.png"></image>
+        <image if="{{!isLiked}}" class="ctrl-img" src="/common/icons/heart_outline.png"></image>
       </div>
     </div>
 
     <!-- Phone volume & sync utility bar -->
     <div class="util-row">
       <div class="util-btn" onclick="onVolumeDown">
-        <text class="util-icon">−</text>
+        <image class="util-img" src="/common/icons/vol_down.png"></image>
       </div>
       <text class="vol-text">{{volumeText}}</text>
       <div class="util-btn" onclick="onVolumeUp">
-        <text class="util-icon">+</text>
+        <image class="util-img" src="/common/icons/vol_up.png"></image>
       </div>
       <div class="util-btn util-sync" onclick="onRequestSync">
-        <text class="util-icon">↻</text>
+        <image class="util-img" src="/common/icons/sync.png"></image>
       </div>
     </div>
 
@@ -816,9 +818,9 @@ export default {
   border-radius: 14px;
 }
 
-.cover-placeholder-text {
-  font-size: 30px;
-  color: #8b8fa3;
+.cover-note-icon {
+  width: 36px;
+  height: 36px;
 }
 
 .meta {
@@ -963,18 +965,14 @@ export default {
   background-color: #3a1622;
 }
 
-.ctrl-icon {
-  font-size: 25px;
-  color: #e5e7eb;
+.ctrl-img {
+  width: 28px;
+  height: 28px;
 }
 
-.ctrl-icon-main {
-  font-size: 26px;
-  color: #ffffff;
-}
-
-.icon-liked {
-  color: #ff4d6d;
+.ctrl-img-main {
+  width: 30px;
+  height: 30px;
 }
 
 .util-row {
@@ -998,10 +996,9 @@ export default {
   background-color: #1f2233;
 }
 
-.util-icon {
-  font-size: 22px;
-  font-weight: bold;
-  color: #d1d5db;
+.util-img {
+  width: 24px;
+  height: 24px;
 }
 
 .vol-text {
