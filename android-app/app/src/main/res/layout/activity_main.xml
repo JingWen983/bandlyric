@@ -61,7 +61,15 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:checked="true"
-            android:text="同时发送压缩封面图（96×96 ≤4.5KB）" />
+            android:text="同时发送专辑封面（72×72，手环落盘渲染）" />
+
+        <Switch
+            android:id="@+id/switchUsePng"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:checked="false"
+            android:text="封面改用 PNG 格式（64×64，兼容性测试）" />
 
         <TextView
             android:id="@+id/tvSongInfo"

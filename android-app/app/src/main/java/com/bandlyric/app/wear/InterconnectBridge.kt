@@ -644,7 +644,7 @@ class XiaomiInterconnectBridge : InterconnectBridge {
     companion object {
         private const val TAG = "BandLyricWear"
         const val WEAR_ENTRY_ROUTE = "/pages/index"
-        private const val MAX_QUEUE_SIZE = 24
+        private const val MAX_QUEUE_SIZE = 48
         private const val MAX_SINGLE_MESSAGE_BYTES = 2_048
         private const val SEND_ACK_TIMEOUT_MS = 2_500L
         private const val SEND_PACE_MS = 180L
@@ -669,10 +669,10 @@ object ProtocolEncoder {
         return wrap("song_meta", data)
     }
 
-    fun coverChunk(songId: String, index: Int, total: Int, chunk: String): String {
+    fun coverChunk(songId: String, mime: String, index: Int, total: Int, chunk: String): String {
         val data = JSONObject().apply {
             put("songId", songId)
-            put("mime", "image/jpeg")
+            put("mime", mime)
             put("index", index)
             put("total", total)
             put("chunk", chunk)

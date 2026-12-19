@@ -25,6 +25,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvLikeStatus: TextView
     private lateinit var tvDiagnostic: TextView
     private lateinit var switchSendCover: Switch
+    private lateinit var switchUsePng: Switch
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,6 +38,7 @@ class MainActivity : AppCompatActivity() {
         tvLikeStatus = findViewById(R.id.tvLikeStatus)
         tvDiagnostic = findViewById(R.id.tvDiagnostic)
         switchSendCover = findViewById(R.id.switchSendCover)
+        switchUsePng = findViewById(R.id.switchUsePng)
 
         val prefs = getSharedPreferences("bandlyric_prefs", Context.MODE_PRIVATE)
         switchSendCover.isChecked = prefs.getBoolean("send_cover", true)
@@ -46,6 +48,15 @@ class MainActivity : AppCompatActivity() {
                 svc.setSendCoverEnabled(isChecked)
             } else {
                 prefs.edit().putBoolean("send_cover", isChecked).apply()
+            }
+        }
+        switchUsePng.isChecked = prefs.getBoolean("use_png_cover", false)
+        switchUsePng.setOnCheckedChangeListener { _, isChecked ->
+            val svc = MediaMonitorService.instance
+            if (svc != null) {
+                svc.setUsePngCover(isChecked)
+            } else {
+                prefs.edit().putBoolean("use_png_cover", isChecked).apply()
             }
         }
 

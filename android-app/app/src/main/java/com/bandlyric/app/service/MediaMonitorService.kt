@@ -137,6 +137,18 @@ class MediaMonitorService : NotificationListenerService() {
             .apply()
     }
 
+    fun isUsePngCover(): Boolean {
+        return getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(PREF_USE_PNG_COVER, false)
+    }
+
+    fun setUsePngCover(enabled: Boolean) {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(PREF_USE_PNG_COVER, enabled)
+            .apply()
+    }
+
     fun resendCurrentSong() {
         wearBridge.clearPendingQueue()
         lastSentLyricRaw = null
@@ -291,10 +303,16 @@ class MediaMonitorService : NotificationListenerService() {
             wearBridge.sendRawJson(ProtocolEncoder.songMeta(metaSnapshot))
 
             if (coverEnabled && bitmap != null) {
-                val chunks = CoverCompressor.compressAndChunk(bitmap)
-                chunks.forEachIndexed { index, chunk ->
+                val payload = CoverCompressor.compressAndChunk(bitmap, usePng = isUsePngCover())
+                payload.chunks.forEachIndexed { index, chunk ->
                     wearBridge.sendRawJson(
-                        ProtocolEncoder.coverChunk(songId, index, chunks.size, chunk)
+                        ProtocolEncoder.coverChunk(
+                            songId = songId,
+                            mime = payload.mime,
+                            index = index,
+                            total = payload.chunks.size,
+                            chunk = chunk
+                        )
                     )
                 }
             }
@@ -481,6 +499,7 @@ class MediaMonitorService : NotificationListenerService() {
         private const val CALIBRATION_INTERVAL_MS = 5000L
         private const val PREFS_NAME = "bandlyric_prefs"
         private const val PREF_SEND_COVER = "send_cover"
+        private const val PREF_USE_PNG_COVER = "use_png_cover"
 
         private val LIKE_KEYWORDS = listOf(
             "收藏", "喜欢", "红心", "like", "love", "heart", "favor"

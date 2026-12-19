@@ -1,6 +1,6 @@
 <template>
   <div class="page">
-    <!-- Top bar: status dot + title/artist -->
+    <!-- Top bar: cover + title/artist + connection dot -->
     <div class="header">
       <div class="cover-wrap">
         <image if="{{coverUri}}" class="cover" src="{{coverUri}}"></image>
@@ -56,29 +56,179 @@
 
 <script>
 import interconnect from '@system.interconnect'
+import file from '@system.file'
 import vibrator from '@system.vibrator'
 import brightness from '@system.brightness'
 import { buildCommand, safeParseMessage, findActiveLyricIndex, formatTime } from '../../common/protocol'
 
-// Non-reactive module-level buffers to keep Xiaomi Vela QuickJS heap usage tiny
-const MAX_COVER_CHUNKS = 12
-const MAX_COVER_BASE64_LEN = 12000
+// Non-reactive module-level state to keep Xiaomi Vela QuickJS heap usage minimal
+const MAX_COVER_CHUNKS = 28
 const MAX_LYRIC_CHUNKS = 20
+const FILE_OP_TIMEOUT_MS = 5000
+const COVER_DIR = 'internal://cache'
 
-let coverChunks = []
-let coverExpected = 0
+const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+let b64Table = null
+
+let conn = null
+let useRawArrayBuffer = false
+
+let coverSession = 0
+let coverSeq = 0
 let coverSongId = ''
-let coverMime = 'image/jpeg'
+let coverExpected = 0
+let coverExt = 'jpg'
+let coverTargetUri = ''
+let coverNextIndex = 0
+let coverPending = {}
+let coverWriteChain = Promise.resolve()
+let activeCoverUri = ''
+let coverFailed = false
 
 let lyricChunks = []
 let lyricExpected = 0
 let lyricSongId = ''
 let lyricLines = []
 
+function decodeBase64ToBytes(base64) {
+  if (!b64Table) {
+    const tbl = new Int16Array(256)
+    for (let i = 0; i < 256; i++) tbl[i] = -1
+    for (let i = 0; i < B64_CHARS.length; i++) tbl[B64_CHARS.charCodeAt(i)] = i
+    b64Table = tbl
+  }
+  const input = String(base64 || '').replace(/[\s\r\n]/g, '')
+  const len = input.length
+  if (len === 0 || len % 4 !== 0) {
+    return null
+  }
+  let padding = 0
+  if (input.charCodeAt(len - 1) === 61) padding++
+  if (len >= 2 && input.charCodeAt(len - 2) === 61) padding++
+
+  const outLen = (len >> 2) * 3 - padding
+  if (outLen <= 0) {
+    return null
+  }
+  const output = new Uint8Array(outLen)
+  let out = 0
+  for (let i = 0; i < len; i += 4) {
+    const c1 = b64Table[input.charCodeAt(i)]
+    const c2 = b64Table[input.charCodeAt(i + 1)]
+    const ch3 = input.charCodeAt(i + 2)
+    const ch4 = input.charCodeAt(i + 3)
+    const c3 = ch3 === 61 ? 0 : b64Table[ch3]
+    const c4 = ch4 === 61 ? 0 : b64Table[ch4]
+    if (c1 < 0 || c2 < 0 || c3 < 0 || c4 < 0) {
+      return null
+    }
+    const v = (c1 << 18) | (c2 << 12) | (c3 << 6) | c4
+    if (out < outLen) output[out++] = (v >> 16) & 0xff
+    if (out < outLen) output[out++] = (v >> 8) & 0xff
+    if (out < outLen) output[out++] = v & 0xff
+  }
+  return output
+}
+
+function hasValidImageHeader(bytes) {
+  if (!bytes || bytes.length < 8) return ''
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
+  ) {
+    return 'png'
+  }
+  // JPEG: FF D8
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+    return 'jpg'
+  }
+  return ''
+}
+
+function writeFileChunk(uri, bytes, append) {
+  return new Promise((resolve, reject) => {
+    const sendWrite = (rawBuf, allowFallback) => {
+      let settled = false
+      const timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        reject(new Error('writeArrayBuffer timeout'))
+      }, FILE_OP_TIMEOUT_MS)
+
+      try {
+        file.writeArrayBuffer({
+          uri: uri,
+          buffer: rawBuf ? bytes.buffer : bytes,
+          append: append,
+          success: () => {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            useRawArrayBuffer = rawBuf
+            resolve()
+          },
+          fail: (data, code) => {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            // First chunk fallback: some Vela firmware expects ArrayBuffer instead of Uint8Array
+            if (allowFallback && !append) {
+              sendWrite(!rawBuf, false)
+              return
+            }
+            reject(new Error('writeArrayBuffer fail code=' + code))
+          }
+        })
+      } catch (e) {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        if (allowFallback && !append) {
+          sendWrite(!rawBuf, false)
+          return
+        }
+        reject(e)
+      }
+    }
+    sendWrite(useRawArrayBuffer, true)
+  })
+}
+
+function deleteFileQuietly(uri) {
+  if (!uri) return
+  try {
+    file.delete({ uri: uri, success: () => {}, fail: () => {} })
+  } catch (e) {
+    // Ignore
+  }
+}
+
+function cleanupOldCoverFiles(keepUri) {
+  try {
+    file.list({
+      uri: COVER_DIR,
+      success: (data) => {
+        const list = (data && data.fileList) || []
+        for (let i = 0; i < list.length; i++) {
+          const itemUri = String((list[i] && list[i].uri) || '')
+          if (itemUri.indexOf('cover_') < 0) continue
+          const fullUri = itemUri.indexOf('internal://') === 0 ? itemUri : (COVER_DIR + '/' + itemUri.replace(/^\//, ''))
+          if (fullUri !== keepUri) {
+            deleteFileQuietly(fullUri)
+          }
+        }
+      },
+      fail: () => {}
+    })
+  } catch (e) {
+    // Ignore
+  }
+}
+
 export default {
   private: {
     connected: false,
-    conn: null,
     songId: '',
     title: '等待播放',
     artist: '打开网易云音乐',
@@ -103,6 +253,7 @@ export default {
   },
 
   onInit() {
+    cleanupOldCoverFiles('')
     this.initInterconnect()
     this.startTicker()
     try {
@@ -134,8 +285,7 @@ export default {
 
   initInterconnect() {
     try {
-      const conn = interconnect.instance()
-      this.conn = conn
+      conn = interconnect.instance()
 
       conn.onmessage = (event) => {
         const msg = safeParseMessage(event && event.data)
@@ -176,11 +326,11 @@ export default {
   },
 
   sendCommand(action) {
-    if (!this.conn) {
+    if (!conn) {
       return
     }
     try {
-      this.conn.send({
+      conn.send({
         data: buildCommand(action, this.songId),
         fail: (data, code) => {
           console.warn('[BandLyric] Send failed:', action, code, data)
@@ -252,21 +402,38 @@ export default {
       this.currLine = '歌词加载中…'
       this.currTrans = ''
       this.nextLine = ''
+      this.resetCoverTransfer(this.songId, 0, 'jpg')
       if (!data.hasCover) {
-        this.coverUri = ''
+        this.clearCoverUi()
       }
-      this.resetCoverBuffer(this.songId, 'image/jpeg', 0)
     } else if (!data.hasCover) {
-      this.coverUri = ''
+      this.clearCoverUi()
     }
     this.updateProgressUI()
   },
 
-  resetCoverBuffer(songId, mime, total) {
+  clearCoverUi() {
+    const oldUri = activeCoverUri
+    activeCoverUri = ''
+    this.coverUri = ''
+    if (oldUri) {
+      setTimeout(() => deleteFileQuietly(oldUri), 250)
+    }
+  },
+
+  resetCoverTransfer(songId, total, ext) {
+    if (coverTargetUri && coverTargetUri !== activeCoverUri) {
+      deleteFileQuietly(coverTargetUri)
+    }
+    coverSession++
     coverSongId = songId || ''
-    coverMime = mime || 'image/jpeg'
     coverExpected = Number(total) || 0
-    coverChunks = []
+    coverExt = ext === 'png' ? 'png' : 'jpg'
+    coverNextIndex = 0
+    coverPending = {}
+    coverFailed = false
+    coverSeq++
+    coverTargetUri = coverExpected > 0 ? (COVER_DIR + '/cover_' + coverSeq + '.' + coverExt) : ''
   },
 
   resetLyricBuffer(songId, total) {
@@ -275,6 +442,10 @@ export default {
     lyricChunks = []
   },
 
+  /**
+   * Streams incoming Base64 chunks to an internal://cache file via @system.file.writeArrayBuffer.
+   * Never uses data:image/...;base64,... URIs (which freeze Xiaomi Band 9 Pro's Vela image renderer).
+   */
   onCoverChunk(data) {
     if (!data || !data.songId || data.songId !== this.songId) {
       return
@@ -284,29 +455,68 @@ export default {
     if (total <= 0 || total > MAX_COVER_CHUNKS || index < 0 || index >= total || !data.chunk) {
       return
     }
-    if (coverSongId !== data.songId || coverExpected !== total) {
-      this.resetCoverBuffer(data.songId, data.mime, total)
+    const ext = data.mime === 'image/png' ? 'png' : 'jpg'
+    // Start a fresh file transfer when chunk 0 arrives or when metadata differs
+    if (coverSongId !== data.songId || coverExpected !== total || coverExt !== ext || (index === 0 && (coverNextIndex > 0 || coverFailed))) {
+      this.resetCoverTransfer(data.songId, total, ext)
     }
-    coverChunks[index] = data.chunk
-
-    let received = 0
-    let totalLen = 0
-    for (let i = 0; i < total; i++) {
-      if (typeof coverChunks[i] === 'string') {
-        received++
-        totalLen += coverChunks[i].length
-      }
-    }
-    if (totalLen > MAX_COVER_BASE64_LEN) {
-      // Safety cap to avoid Vela OOM / watchdog reboot
-      coverChunks = []
-      this.coverUri = ''
+    if (coverFailed || index < coverNextIndex) {
       return
     }
-    if (received === total) {
-      const joined = coverChunks.join('')
-      coverChunks = []
-      this.coverUri = 'data:' + coverMime + ';base64,' + joined
+    coverPending[index] = data.chunk
+    this.flushPendingCoverChunks()
+  },
+
+  flushPendingCoverChunks() {
+    while (!coverFailed && coverPending[coverNextIndex] !== undefined) {
+      const chunkIdx = coverNextIndex
+      const chunkStr = coverPending[chunkIdx]
+      delete coverPending[chunkIdx]
+      coverNextIndex++
+
+      const sid = coverSession
+      const targetUri = coverTargetUri
+      const total = coverExpected
+      const isFirst = chunkIdx === 0
+
+      coverWriteChain = coverWriteChain.then(() => {
+        if (sid !== coverSession || coverFailed) {
+          return
+        }
+        const bytes = decodeBase64ToBytes(chunkStr)
+        if (!bytes) {
+          coverFailed = true
+          deleteFileQuietly(targetUri)
+          return
+        }
+        if (isFirst) {
+          const detectedExt = hasValidImageHeader(bytes)
+          if (!detectedExt) {
+            coverFailed = true
+            console.warn('[BandLyric] Invalid cover image header')
+            return
+          }
+        }
+        return writeFileChunk(targetUri, bytes, !isFirst).then(() => {
+          if (sid !== coverSession || coverFailed) {
+            return
+          }
+          if (chunkIdx === total - 1) {
+            const oldUri = activeCoverUri
+            activeCoverUri = targetUri
+            // Bind local file URI (matches Xiaomi's official interconnect_image_demo)
+            this.coverUri = targetUri
+            if (oldUri && oldUri !== targetUri) {
+              setTimeout(() => deleteFileQuietly(oldUri), 400)
+            }
+          }
+        })
+      }).catch((err) => {
+        if (sid !== coverSession) return
+        coverFailed = true
+        console.warn('[BandLyric] Cover write failed:', err)
+        deleteFileQuietly(targetUri)
+      })
     }
   },
 
@@ -491,7 +701,6 @@ export default {
   height: 72px;
   border-radius: 14px;
   background-color: #1c1c26;
-  overflow: hidden;
   justify-content: center;
   align-items: center;
 }
