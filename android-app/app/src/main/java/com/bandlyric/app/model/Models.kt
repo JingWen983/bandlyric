@@ -28,3 +28,12 @@ data class NowPlayingSnapshot(
     val lyricCount: Int,
     val firstLyricPreview: String
 )
+
+data class WearStatus(
+    val ready: Boolean,
+    val state: String,
+    val nodeId: String,
+    val sentCount: Int,
+    val okCount: Int,
+    val lastError: String
+)

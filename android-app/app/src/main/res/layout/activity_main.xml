@@ -21,14 +21,45 @@
             android:id="@+id/btnOpenPermission"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="8dp"
             android:text="前往开启通知使用权" />
+
+        <TextView
+            android:id="@+id/tvWearStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="手环互联：等待服务启动"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnConnectBand"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="连接并拉起手环" />
+
+            <Button
+                android:id="@+id/btnResendSong"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="重发当前歌曲" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/tvSongInfo"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="20dp"
             android:text="当前歌曲：等待网易云音乐播放"
             android:textSize="15sp" />
 
@@ -36,7 +67,7 @@
             android:id="@+id/tvLyricPreview"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="10dp"
             android:text="LyricInfo 状态：未检测到 lyricInfo"
             android:textSize="14sp" />
 
@@ -44,14 +75,14 @@
             android:id="@+id/tvLikeStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="10dp"
             android:text="收藏按钮状态：未知"
             android:textSize="14sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="16dp"
             android:orientation="horizontal">
 
             <Button
@@ -82,15 +113,49 @@
             android:id="@+id/btnToggleLike"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="8dp"
             android:text="测试收藏 / 取消收藏" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="提示：请确认 LSPosed 中已启用 limczhh/LyricInfo 且作用域勾选了网易云音乐。"
-            android:textColor="#666666"
-            android:textSize="13sp" />
+            android:layout_marginTop="24dp"
+            android:text="网易云 &amp; MediaSession 诊断信息"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnRefreshDiag"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="刷新诊断" />
+
+            <Button
+                android:id="@+id/btnCopyDiag"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="复制诊断信息" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvDiagnostic"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="#15000000"
+            android:padding="12dp"
+            android:fontFamily="monospace"
+            android:text="点击「刷新诊断」查看网易云暴露的 CustomActions 与通知按钮"
+            android:textSize="12sp"
+            android:textIsSelectable="true" />
     </LinearLayout>
 </ScrollView>

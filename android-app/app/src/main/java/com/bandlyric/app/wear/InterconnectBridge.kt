@@ -1,36 +1,603 @@
 package com.bandlyric.app.wear
 
+import android.content.Context
 import android.util.Log
 import com.bandlyric.app.model.LyricLine
 import com.bandlyric.app.model.NowPlayingSnapshot
+import com.bandlyric.app.model.WearStatus
 import org.json.JSONArray
 import org.json.JSONObject
+import java.lang.reflect.Array as JavaArray
+import java.lang.reflect.Method
+import java.lang.reflect.Proxy
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.Executors
 
-/**
- * Abstraction layer for Xiaomi Wear Interconnect SDK.
- *
- * Replace [LoggingInterconnectBridge] with a real Xiaomi Wear / Mi Fitness
- * Interconnect client once you add the SDK AAR/dependency and matching
- * app signature registered in Xiaomi Developer Platform.
- */
 interface InterconnectBridge {
+    fun init(context: Context): Boolean
+    fun connect(launchApp: Boolean)
     fun sendRawJson(json: String)
     fun setCommandListener(listener: (action: String, songId: String) -> Unit)
+    fun setStatusListener(listener: (WearStatus) -> Unit)
+    fun currentStatus(): WearStatus
 }
 
-class LoggingInterconnectBridge : InterconnectBridge {
-    private var commandListener: ((String, String) -> Unit)? = null
+/**
+ * Reflection-based Xiaomi Wear Interconnect bridge (xms-wearable-lib).
+ *
+ * Connection sequence (verified in community Mi Band 9 Pro apps such as mi-band9-gaodenav):
+ *   Wearable.getNodeApi / getAuthApi / getMessageApi
+ *     -> nodeApi.connectedNodes
+ *     -> authApi.checkPermissions(nodeId, [Permission.DEVICE_MANAGER])
+ *        -> requestPermission if not granted
+ *     -> nodeApi.launchWearApp(nodeId, "/pages/index")  (when launchApp = true)
+ *     -> messageApi.addListener(nodeId, listener)
+ *     -> messageApi.sendMessage(nodeId, jsonBytes)
+ *
+ * Both APK and RPK MUST share the same package name (com.bandlyric.app) and signing certificate,
+ * otherwise Mi Fitness throws SignatureVerifyFailedException ("fingerprint verify failed").
+ */
+class XiaomiInterconnectBridge : InterconnectBridge {
 
-    override fun sendRawJson(json: String) {
-        Log.d(TAG, "TX (${json.length} chars): ${json.take(240)}")
+    private val sendExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "BandLyric-WearTX").apply { isDaemon = true }
     }
+
+    private var appContext: Context? = null
+    private var nodeApi: Any? = null
+    private var authApi: Any? = null
+    private var messageApi: Any? = null
+    private var deviceManagerPermission: Any? = null
+
+    @Volatile
+    private var nodeId: String? = null
+
+    @Volatile
+    private var ready: Boolean = false
+
+    @Volatile
+    private var connecting: Boolean = false
+
+    @Volatile
+    private var stateText: String = "未初始化"
+
+    @Volatile
+    private var lastError: String = ""
+
+    @Volatile
+    private var sentCount: Int = 0
+
+    @Volatile
+    private var okCount: Int = 0
+
+    private var commandListener: ((String, String) -> Unit)? = null
+    private var statusListener: ((WearStatus) -> Unit)? = null
 
     override fun setCommandListener(listener: (action: String, songId: String) -> Unit) {
         commandListener = listener
     }
 
+    override fun setStatusListener(listener: (WearStatus) -> Unit) {
+        statusListener = listener
+        listener(currentStatus())
+    }
+
+    override fun currentStatus(): WearStatus = WearStatus(
+        ready = ready,
+        state = stateText,
+        nodeId = nodeId.orEmpty(),
+        sentCount = sentCount,
+        okCount = okCount,
+        lastError = lastError
+    )
+
+    @Synchronized
+    override fun init(context: Context): Boolean {
+        if (appContext == null) {
+            appContext = context.applicationContext ?: context
+        }
+        val ctx = appContext ?: return false
+        if (nodeApi != null && messageApi != null) {
+            return true
+        }
+        return try {
+            val wearableClass = Class.forName("com.xiaomi.xms.wearable.Wearable")
+            nodeApi = callStaticOrInstance(wearableClass, "getNodeApi", ctx)
+            authApi = callStaticOrInstance(wearableClass, "getAuthApi", ctx)
+            messageApi = callStaticOrInstance(wearableClass, "getMessageApi", ctx)
+            deviceManagerPermission = resolveDeviceManagerPermission()
+
+            val ok = nodeApi != null && messageApi != null
+            stateText = if (ok) "SDK 已就绪（待连接）" else "SDK 初始化不完整"
+            lastError = if (ok) "" else "nodeApi=${nodeApi != null}, messageApi=${messageApi != null}"
+            emitStatus()
+            ok
+        } catch (t: Throwable) {
+            stateText = "未加载 xms-wearable-lib"
+            lastError = shortError(t)
+            Log.e(TAG, "Init Xiaomi wearable SDK failed", t)
+            emitStatus()
+            false
+        }
+    }
+
+    override fun connect(launchApp: Boolean) {
+        val ctx = appContext
+        if (nodeApi == null && ctx != null) {
+            init(ctx)
+        }
+        val api = nodeApi
+        if (api == null) {
+            stateText = "SDK 未初始化"
+            emitStatus()
+            return
+        }
+        synchronized(this) {
+            if (connecting) return
+            connecting = true
+        }
+        stateText = "正在查找手环节点…"
+        lastError = ""
+        emitStatus()
+
+        try {
+            val method = findMethod(api.javaClass, "connectedNodes", 0)
+                ?: findMethod(api.javaClass, "getConnectedNodes", 0)
+                ?: run {
+                    failConnect("找不到 connectedNodes API")
+                    return
+                }
+            val task = method.invoke(api)
+            attachTaskCallback(task) { result, error ->
+                if (error != null) {
+                    failConnect("connectedNodes 失败: ${shortError(error)}")
+                    return@attachTaskCallback
+                }
+                val nodes = toList(result)
+                if (nodes.isEmpty()) {
+                    stateText = "未发现手环（请先在小米运动健康中连接手环）"
+                    lastError = ""
+                    connecting = false
+                    emitStatus()
+                    return@attachTaskCallback
+                }
+                val id = extractNodeId(nodes.first())
+                if (id.isNullOrBlank()) {
+                    failConnect("手环节点 ID 为空")
+                    return@attachTaskCallback
+                }
+                nodeId = id
+                stateText = "已发现手环，校验授权…"
+                emitStatus()
+                authorize(id, launchApp)
+            }
+        } catch (t: Throwable) {
+            failConnect("查找节点异常: ${shortError(t)}")
+        }
+    }
+
+    private fun authorize(id: String, launchApp: Boolean) {
+        val api = authApi
+        val perm = deviceManagerPermission
+        if (api == null || perm == null) {
+            openWearApp(id, launchApp)
+            return
+        }
+        try {
+            val permArray = JavaArray.newInstance(perm.javaClass, 1)
+            JavaArray.set(permArray, 0, perm)
+            val check = findMethod(api.javaClass, "checkPermissions", 2)
+                ?: run {
+                    openWearApp(id, launchApp)
+                    return
+                }
+            val task = check.invoke(api, id, permArray)
+            attachTaskCallback(task) { result, error ->
+                if (error != null) {
+                    if (isSignatureError(error)) {
+                        failSignature("checkPermissions", error)
+                        return@attachTaskCallback
+                    }
+                    Log.w(TAG, "checkPermissions failed, continuing: ${shortError(error)}")
+                    openWearApp(id, launchApp)
+                    return@attachTaskCallback
+                }
+                val granted = firstBoolean(result, defaultValue = true)
+                if (granted) {
+                    openWearApp(id, launchApp)
+                } else {
+                    requestPermission(api, id, perm, launchApp)
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "authorize exception, continuing: ${shortError(t)}")
+            openWearApp(id, launchApp)
+        }
+    }
+
+    private fun requestPermission(api: Any, id: String, perm: Any, launchApp: Boolean) {
+        try {
+            val req = findMethod(api.javaClass, "requestPermission", 2)
+                ?: run {
+                    openWearApp(id, launchApp)
+                    return
+                }
+            val arg2: Any = if (req.isVarArgs) {
+                val comp = req.parameterTypes[1].componentType ?: perm.javaClass
+                val arr = JavaArray.newInstance(comp, 1)
+                JavaArray.set(arr, 0, perm)
+                arr
+            } else {
+                perm
+            }
+            val task = req.invoke(api, id, arg2)
+            attachTaskCallback(task) { _, error ->
+                if (error != null) {
+                    lastError = "请求设备管理授权失败: ${shortError(error)}"
+                    Log.w(TAG, lastError)
+                } else {
+                    stateText = "请在小米运动健康中允许授权"
+                    emitStatus()
+                }
+                openWearApp(id, launchApp)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "requestPermission exception: ${shortError(t)}")
+            openWearApp(id, launchApp)
+        }
+    }
+
+    private fun openWearApp(id: String, launchApp: Boolean) {
+        if (!launchApp) {
+            registerListener(id)
+            return
+        }
+        val api = nodeApi
+        if (api == null) {
+            registerListener(id)
+            return
+        }
+        try {
+            val launch = findMethod(api.javaClass, "launchWearApp", 2)
+            if (launch == null) {
+                registerListener(id)
+                return
+            }
+            val task = launch.invoke(api, id, WEAR_ENTRY_ROUTE)
+            attachTaskCallback(task) { _, error ->
+                if (error != null) {
+                    lastError = "拉起手环端失败（确认已安装同包名/同签名 rpk）: ${shortError(error)}"
+                    Log.w(TAG, lastError)
+                }
+                registerListener(id)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "launchWearApp exception: ${shortError(t)}")
+            registerListener(id)
+        }
+    }
+
+    private fun registerListener(id: String) {
+        val api = messageApi ?: run {
+            failConnect("messageApi 为空")
+            return
+        }
+        try {
+            val add = findMethod(api.javaClass, "addListener", 2)
+                ?: run {
+                    failConnect("找不到 addListener API")
+                    return
+                }
+            val listenerIface = add.parameterTypes[1]
+            val listenerProxy = createMessageListenerProxy(listenerIface)
+                ?: run {
+                    failConnect("无法创建消息监听代理")
+                    return
+                }
+            val task = add.invoke(api, id, listenerProxy)
+            attachTaskCallback(task) { _, error ->
+                if (error != null) {
+                    val lower = error.toString().lowercase()
+                    if (lower.contains("already registered") || lower.contains("you have registered") || lower.contains("已注册")) {
+                        markReady()
+                    } else if (isSignatureError(error)) {
+                        failSignature("addListener", error)
+                    } else {
+                        failConnect("注册监听失败: ${shortError(error)}")
+                    }
+                    return@attachTaskCallback
+                }
+                markReady()
+            }
+        } catch (t: Throwable) {
+            failConnect("registerListener 异常: ${shortError(t)}")
+        }
+    }
+
+    private fun markReady() {
+        ready = true
+        connecting = false
+        stateText = "已连接手环"
+        lastError = ""
+        emitStatus()
+        // Ask service to push fresh song metadata/cover/lyrics upon connection
+        commandListener?.invoke("request_sync", "")
+    }
+
+    private fun failConnect(reason: String) {
+        ready = false
+        connecting = false
+        stateText = "连接失败"
+        lastError = reason
+        Log.w(TAG, reason)
+        emitStatus()
+    }
+
+    private fun failSignature(where: String, error: Throwable) {
+        ready = false
+        connecting = false
+        stateText = "签名不一致（APK 与 RPK 需同一证书）"
+        lastError = "[$where] ${shortError(error)}"
+        Log.e(TAG, "$stateText $lastError", error)
+        emitStatus()
+    }
+
+    override fun sendRawJson(json: String) {
+        val api = messageApi ?: return
+        val id = nodeId ?: return
+        val bytes = json.toByteArray(StandardCharsets.UTF_8)
+        sendExecutor.execute {
+            try {
+                val send = findMethod(api.javaClass, "sendMessage", 2) { p ->
+                    p[0] == String::class.java &&
+                        (p[1] == ByteArray::class.java || p[1] == String::class.java)
+                } ?: run {
+                    lastError = "找不到 sendMessage API"
+                    emitStatus()
+                    return@execute
+                }
+                val payload: Any = if (send.parameterTypes[1] == String::class.java) json else bytes
+                sentCount++
+                val task = send.invoke(api, id, payload)
+                attachTaskCallback(task) { _, error ->
+                    if (error != null) {
+                        if (isSignatureError(error)) {
+                            failSignature("sendMessage", error)
+                        } else {
+                            lastError = "发送失败: ${shortError(error)}"
+                            Log.w(TAG, lastError)
+                            emitStatus()
+                        }
+                        return@attachTaskCallback
+                    }
+                    okCount++
+                    ready = true
+                    stateText = "已连接手环"
+                    emitStatus()
+                }
+            } catch (t: Throwable) {
+                lastError = "sendMessage 异常: ${shortError(t)}"
+                Log.w(TAG, lastError, t)
+                emitStatus()
+            }
+        }
+    }
+
+    private fun createMessageListenerProxy(iface: Class<*>): Any? {
+        if (!iface.isInterface) return null
+        return try {
+            Proxy.newProxyInstance(
+                javaClass.classLoader,
+                arrayOf(iface)
+            ) { proxy, method, args ->
+                when (method.name) {
+                    "toString" -> "BandLyricMessageListener"
+                    "hashCode" -> System.identityHashCode(proxy)
+                    "equals" -> proxy === args?.firstOrNull()
+                    else -> {
+                        try {
+                            val raw = args?.firstOrNull { it is ByteArray || it is String }
+                            val text = when (raw) {
+                                is ByteArray -> String(raw, StandardCharsets.UTF_8)
+                                is String -> raw
+                                else -> null
+                            }
+                            if (!text.isNullOrBlank()) {
+                                handleIncomingMessage(text)
+                            }
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "Handle band message failed", t)
+                        }
+                        defaultPrimitiveValue(method.returnType)
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Create message listener proxy failed", t)
+            null
+        }
+    }
+
+    private fun handleIncomingMessage(json: String) {
+        Log.d(TAG, "RX: $json")
+        val obj = JSONObject(json)
+        if (obj.optString("type") == "command") {
+            val data = obj.optJSONObject("data") ?: return
+            val action = data.optString("action", "")
+            val songId = data.optString("songId", "")
+            if (action.isNotBlank()) {
+                commandListener?.invoke(action, songId)
+            }
+        }
+    }
+
+    private fun attachTaskCallback(task: Any?, callback: (Any?, Throwable?) -> Unit) {
+        if (task == null) {
+            callback(null, IllegalStateException("SDK returned null Task"))
+            return
+        }
+        var attached = false
+        try {
+            val succ = findMethod(task.javaClass, "addOnSuccessListener", 1)
+            if (succ != null) {
+                val proxy = createTaskListenerProxy(succ.parameterTypes[0], callback, isFailure = false)
+                if (proxy != null) {
+                    succ.invoke(task, proxy)
+                    attached = true
+                }
+            }
+            val fail = findMethod(task.javaClass, "addOnFailureListener", 1)
+            if (fail != null) {
+                val proxy = createTaskListenerProxy(fail.parameterTypes[0], callback, isFailure = true)
+                if (proxy != null) {
+                    fail.invoke(task, proxy)
+                    attached = true
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Attach Task listener failed: ${shortError(t)}")
+        }
+        if (!attached) {
+            if (task is Collection<*> || task is Iterable<*> || task.javaClass.isArray) {
+                callback(task, null)
+            } else {
+                callback(null, IllegalStateException("Unsupported Task type: ${task.javaClass.name}"))
+            }
+        }
+    }
+
+    private fun createTaskListenerProxy(
+        iface: Class<*>,
+        callback: (Any?, Throwable?) -> Unit,
+        isFailure: Boolean
+    ): Any? {
+        if (!iface.isInterface) return null
+        return Proxy.newProxyInstance(
+            javaClass.classLoader,
+            arrayOf(iface)
+        ) { proxy, method, args ->
+            when (method.name) {
+                "toString" -> "BandLyricTaskListener"
+                "hashCode" -> System.identityHashCode(proxy)
+                "equals" -> proxy === args?.firstOrNull()
+                else -> {
+                    val arg = args?.firstOrNull()
+                    if (isFailure) {
+                        val err = arg as? Throwable ?: IllegalStateException(arg.toString())
+                        callback(null, err)
+                    } else {
+                        callback(arg, null)
+                    }
+                    defaultPrimitiveValue(method.returnType)
+                }
+            }
+        }
+    }
+
+    private fun callStaticOrInstance(cls: Class<*>, name: String, ctx: Context): Any? {
+        val m = cls.getMethod(name, Context::class.java)
+        return if (java.lang.reflect.Modifier.isStatic(m.modifiers)) {
+            m.invoke(null, ctx)
+        } else {
+            val instance = cls.getField("INSTANCE").get(null)
+            m.invoke(instance, ctx)
+        }
+    }
+
+    private fun resolveDeviceManagerPermission(): Any? = try {
+        val p = Class.forName("com.xiaomi.xms.wearable.auth.Permission")
+        p.getField("DEVICE_MANAGER").get(null)
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun findMethod(
+        cls: Class<*>,
+        name: String,
+        argc: Int,
+        predicate: ((Array<Class<*>>) -> Boolean)? = null
+    ): Method? = cls.methods.firstOrNull { m ->
+        m.name == name &&
+            m.parameterTypes.size == argc &&
+            (predicate == null || predicate(m.parameterTypes))
+    }
+
+    private fun toList(value: Any?): List<Any> = when (value) {
+        null -> emptyList()
+        is List<*> -> value.filterNotNull()
+        is Collection<*> -> value.filterNotNull()
+        else -> if (value.javaClass.isArray) {
+            (0 until JavaArray.getLength(value)).mapNotNull { JavaArray.get(value, it) }
+        } else {
+            listOf(value)
+        }
+    }
+
+    private fun extractNodeId(node: Any?): String? {
+        if (node == null) return null
+        return try {
+            findMethod(node.javaClass, "getId", 0)?.invoke(node)?.toString()
+        } catch (_: Throwable) {
+            null
+        } ?: try {
+            node.javaClass.getField("id").get(node)?.toString()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun firstBoolean(result: Any?, defaultValue: Boolean): Boolean {
+        if (result is Boolean) return result
+        val first = when {
+            result == null -> return defaultValue
+            result.javaClass.isArray -> if (JavaArray.getLength(result) > 0) JavaArray.get(result, 0) else return defaultValue
+            result is List<*> -> result.firstOrNull() ?: return defaultValue
+            else -> return defaultValue
+        }
+        return first as? Boolean ?: defaultValue
+    }
+
+    private fun isSignatureError(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        repeat(8) {
+            val c = cur ?: return false
+            val msg = c.message.orEmpty().lowercase()
+            if (c.javaClass.name.contains("SignatureVerifyFailed") ||
+                msg.contains("fingerprint verify failed") ||
+                msg.contains("签名") ||
+                msg.contains("证书")
+            ) {
+                return true
+            }
+            cur = c.cause
+        }
+        return false
+    }
+
+    private fun defaultPrimitiveValue(type: Class<*>?): Any? = when (type) {
+        java.lang.Boolean.TYPE -> false
+        java.lang.Integer.TYPE -> 0
+        java.lang.Long.TYPE -> 0L
+        java.lang.Byte.TYPE -> 0.toByte()
+        java.lang.Short.TYPE -> 0.toShort()
+        java.lang.Float.TYPE -> 0f
+        java.lang.Double.TYPE -> 0.0
+        java.lang.Character.TYPE -> '\u0000'
+        else -> null
+    }
+
+    private fun shortError(t: Throwable): String {
+        val base = "${t.javaClass.simpleName}: ${t.message.orEmpty()}"
+        return if (base.length > 260) base.take(260) + "…" else base
+    }
+
+    private fun emitStatus() {
+        statusListener?.invoke(currentStatus())
+    }
+
     companion object {
         private const val TAG = "BandLyricWear"
+        const val WEAR_ENTRY_ROUTE = "/pages/index"
     }
 }
 

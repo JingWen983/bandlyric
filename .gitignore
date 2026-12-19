@@ -2,18 +2,26 @@
 android-app/.gradle/
 android-app/build/
 android-app/app/build/
+android-app/app/libs/
 android-app/local.properties
 *.apk
 *.aab
 *.jks
 *.keystore
+*.p12
 
 # Node / Vela QuickApp
 vela-band-app/node_modules/
 vela-band-app/dist/
 vela-band-app/build/
 vela-band-app/.quickapp/
+vela-band-app/sign/
 *.rpk
+
+# Local signing & caches
+keys/
+.cache/
+*.pem
 
 # IDE / OS
 .idea/

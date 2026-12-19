@@ -1,33 +1,50 @@
 package com.bandlyric.app
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
 import com.bandlyric.app.model.NowPlayingSnapshot
+import com.bandlyric.app.model.WearStatus
 import com.bandlyric.app.service.MediaMonitorService
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvPermissionStatus: TextView
+    private lateinit var tvWearStatus: TextView
     private lateinit var tvSongInfo: TextView
     private lateinit var tvLyricPreview: TextView
     private lateinit var tvLikeStatus: TextView
+    private lateinit var tvDiagnostic: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
         tvPermissionStatus = findViewById(R.id.tvPermissionStatus)
+        tvWearStatus = findViewById(R.id.tvWearStatus)
         tvSongInfo = findViewById(R.id.tvSongInfo)
         tvLyricPreview = findViewById(R.id.tvLyricPreview)
         tvLikeStatus = findViewById(R.id.tvLikeStatus)
+        tvDiagnostic = findViewById(R.id.tvDiagnostic)
 
         findViewById<Button>(R.id.btnOpenPermission).setOnClickListener {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        findViewById<Button>(R.id.btnConnectBand).setOnClickListener {
+            MediaMonitorService.instance?.connectBand(launchApp = true)
+                ?: Toast.makeText(this, "请先开启通知使用权", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<Button>(R.id.btnResendSong).setOnClickListener {
+            MediaMonitorService.instance?.resendCurrentSong()
+                ?: Toast.makeText(this, "请先开启通知使用权", Toast.LENGTH_SHORT).show()
         }
         findViewById<Button>(R.id.btnPrev).setOnClickListener {
             MediaMonitorService.instance?.handleRemoteCommand("prev")
@@ -40,6 +57,17 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnToggleLike).setOnClickListener {
             MediaMonitorService.instance?.handleRemoteCommand("toggle_like")
+        }
+        findViewById<Button>(R.id.btnRefreshDiag).setOnClickListener {
+            refreshDiagnostic()
+        }
+        findViewById<Button>(R.id.btnCopyDiag).setOnClickListener {
+            val report = MediaMonitorService.instance?.buildDiagnosticReport()
+                ?: tvDiagnostic.text.toString()
+            tvDiagnostic.text = report
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("BandLyricDiag", report))
+            Toast.makeText(this, "已复制诊断信息", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -56,12 +84,32 @@ class MainActivity : AppCompatActivity() {
         MediaMonitorService.snapshotListener = { snapshot ->
             runOnUiThread { renderSnapshot(snapshot) }
         }
-        MediaMonitorService.instance?.getLatestSnapshot()?.let { renderSnapshot(it) }
+        MediaMonitorService.wearStatusListener = { status ->
+            runOnUiThread { renderWearStatus(status) }
+        }
+        MediaMonitorService.instance?.let { svc ->
+            svc.getLatestSnapshot()?.let { renderSnapshot(it) }
+            renderWearStatus(svc.getWearStatus())
+            refreshDiagnostic()
+        }
     }
 
     override fun onPause() {
         MediaMonitorService.snapshotListener = null
+        MediaMonitorService.wearStatusListener = null
         super.onPause()
+    }
+
+    private fun refreshDiagnostic() {
+        val report = MediaMonitorService.instance?.buildDiagnosticReport()
+            ?: "服务未连接，请确认已开启通知使用权"
+        tvDiagnostic.text = report
+    }
+
+    private fun renderWearStatus(status: WearStatus) {
+        val node = if (status.nodeId.isNotBlank()) status.nodeId else "（无）"
+        val err = if (status.lastError.isNotBlank()) "\n错误：${status.lastError}" else ""
+        tvWearStatus.text = "手环互联：${status.state}\n节点：$node | 已发/成功：${status.sentCount}/${status.okCount}$err"
     }
 
     private fun renderSnapshot(snapshot: NowPlayingSnapshot) {

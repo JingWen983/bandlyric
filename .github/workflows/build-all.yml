@@ -1,0 +1,125 @@
+name: Build Matched APK & RPK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-matched-pair:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Prepare unified signing keystore & PEM
+        id: sign
+        env:
+          SECRET_KS_B64: ${{ secrets.BANDLYRIC_KS_B64 }}
+          SECRET_KS_PASS: ${{ secrets.BANDLYRIC_KS_PASS }}
+          SECRET_KS_ALIAS: ${{ secrets.BANDLYRIC_KS_ALIAS }}
+        run: |
+          set -euo pipefail
+          mkdir -p keys vela-band-app/sign/debug vela-band-app/sign/release
+          KS="$PWD/keys/release.jks"
+          P12="$PWD/keys/release.p12"
+          PRIV="$PWD/keys/private.pem"
+          CERT="$PWD/keys/certificate.pem"
+          ALIAS="${SECRET_KS_ALIAS:-bandlyric}"
+          PASS="${SECRET_KS_PASS:-bandlyric-ci-ephemeral}"
+
+          if [ -n "$SECRET_KS_B64" ] && [ -n "$SECRET_KS_PASS" ]; then
+            echo "Using persistent keystore from GitHub Secrets."
+            echo "$SECRET_KS_B64" | base64 -d > "$KS"
+            echo "persistent=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::BANDLYRIC_KS_B64 / BANDLYRIC_KS_PASS not set; generating a matched ephemeral keystore for this run."
+            keytool -genkeypair -keystore "$KS" -storetype JKS -alias "$ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=BandLyric, OU=Dev, O=BandLyric, C=CN" \
+              -storepass "$PASS" -keypass "$PASS"
+            echo "persistent=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          keytool -importkeystore -noprompt \
+            -srckeystore "$KS" -srcstoretype JKS -srcalias "$ALIAS" -srcstorepass "$PASS" \
+            -destkeystore "$P12" -deststoretype PKCS12 -deststorepass "$PASS" -destkeypass "$PASS"
+
+          openssl pkcs12 -in "$P12" -nocerts -nodes -passin "pass:$PASS" -out "$PRIV"
+          openssl pkcs12 -in "$P12" -nokeys -clcerts -passin "pass:$PASS" -out "$CERT"
+
+          cp -f "$PRIV" "$CERT" vela-band-app/sign/debug/
+          cp -f "$PRIV" "$CERT" vela-band-app/sign/release/
+
+          keytool -list -v -keystore "$KS" -alias "$ALIAS" -storepass "$PASS" \
+            | grep -E 'SHA1:|SHA256:|Owner:' | sed 's/^[[:space:]]*//' > keys/fingerprints.txt
+          cat keys/fingerprints.txt
+
+          echo "BANDLYRIC_KS_FILE=$KS" >> "$GITHUB_ENV"
+          echo "BANDLYRIC_KS_PASS=$PASS" >> "$GITHUB_ENV"
+          echo "BANDLYRIC_KS_ALIAS=$ALIAS" >> "$GITHUB_ENV"
+
+      - name: Fetch xms-wearable-lib classes.jar
+        run: |
+          set -euo pipefail
+          mkdir -p android-app/app/libs .cache
+          URL="https://raw.githubusercontent.com/Gsjsjzhznsz/BandQQ/main/android-sync/app/libs/xms-wearable-lib_1.4_release.aar"
+          curl -fSL --retry 3 -o .cache/xms-wearable-lib.aar "$URL"
+          unzip -p .cache/xms-wearable-lib.aar classes.jar > android-app/app/libs/xms-wearable-classes.jar
+          unzip -l android-app/app/libs/xms-wearable-classes.jar > /tmp/xms-list.txt
+          grep -q 'com/xiaomi/xms/wearable/Wearable.class' /tmp/xms-list.txt
+          echo "xms-wearable-classes.jar verified."
+
+      - name: Build Android APK (with unified signing)
+        working-directory: android-app
+        run: gradle assembleRelease --stacktrace
+
+      - name: Build Vela Band RPK (with unified signing)
+        working-directory: vela-band-app
+        run: |
+          set -euo pipefail
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+          npx aiot release
+
+      - name: Collect matched artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          APK_SRC=$(find android-app/app/build/outputs/apk/release -name '*.apk' | head -n 1)
+          RPK_SRC=$(find vela-band-app -maxdepth 3 -name '*.rpk' | head -n 1)
+          test -n "$APK_SRC" || { echo "No APK found!"; exit 1; }
+          test -n "$RPK_SRC" || { echo "No RPK found!"; exit 1; }
+          cp "$APK_SRC" out/BandLyric-com.bandlyric.app.apk
+          cp "$RPK_SRC" out/BandLyric-com.bandlyric.app.rpk
+          cp keys/fingerprints.txt out/fingerprints.txt
+          ls -lh out/
+
+      - name: Upload matched APK + RPK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bandlyric-matched-pair
+          path: out/
+          if-no-files-found: error

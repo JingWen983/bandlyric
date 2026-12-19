@@ -3,6 +3,12 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val ksFilePath: String? = System.getenv("BANDLYRIC_KS_FILE")
+val ksPass: String? = System.getenv("BANDLYRIC_KS_PASS")
+val ksAlias: String = System.getenv("BANDLYRIC_KS_ALIAS") ?: "bandlyric"
+val hasExternalSigning: Boolean =
+    !ksFilePath.isNullOrBlank() && !ksPass.isNullOrBlank() && file(ksFilePath).exists()
+
 android {
     namespace = "com.bandlyric.app"
     compileSdk = 35
@@ -11,13 +17,32 @@ android {
         applicationId = "com.bandlyric.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+    }
+
+    signingConfigs {
+        if (hasExternalSigning) {
+            create("unified") {
+                storeFile = file(ksFilePath!!)
+                storePassword = ksPass
+                keyAlias = ksAlias
+                keyPassword = ksPass
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (hasExternalSigning) {
+                signingConfig = signingConfigs.getByName("unified")
+            }
+        }
         release {
             isMinifyEnabled = false
+            if (hasExternalSigning) {
+                signingConfig = signingConfigs.getByName("unified")
+            }
         }
     }
 
@@ -32,6 +57,7 @@ android {
 }
 
 dependencies {
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.jar", "*.aar"))))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")

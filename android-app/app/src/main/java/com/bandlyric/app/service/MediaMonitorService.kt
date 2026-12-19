@@ -18,14 +18,15 @@ import com.bandlyric.app.lyric.LyricInfoParser
 import com.bandlyric.app.media.CoverCompressor
 import com.bandlyric.app.model.LyricInfoPayload
 import com.bandlyric.app.model.NowPlayingSnapshot
+import com.bandlyric.app.model.WearStatus
 import com.bandlyric.app.wear.InterconnectBridge
-import com.bandlyric.app.wear.LoggingInterconnectBridge
 import com.bandlyric.app.wear.ProtocolEncoder
+import com.bandlyric.app.wear.XiaomiInterconnectBridge
 
 class MediaMonitorService : NotificationListenerService() {
 
     private val handler = Handler(Looper.getMainLooper())
-    private val wearBridge: InterconnectBridge = LoggingInterconnectBridge()
+    private val wearBridge: InterconnectBridge = XiaomiInterconnectBridge()
 
     private var sessionManager: MediaSessionManager? = null
     private var activeController: MediaController? = null
@@ -68,6 +69,10 @@ class MediaMonitorService : NotificationListenerService() {
         wearBridge.setCommandListener { action, _ ->
             handler.post { handleRemoteCommand(action) }
         }
+        wearBridge.setStatusListener { status ->
+            wearStatusListener?.invoke(status)
+        }
+        wearBridge.init(applicationContext)
     }
 
     override fun onListenerConnected() {
@@ -82,6 +87,7 @@ class MediaMonitorService : NotificationListenerService() {
             Log.e(TAG, "Missing notification listener permission", e)
         }
         handler.post(periodicCalibration)
+        wearBridge.connect(launchApp = false)
     }
 
     override fun onListenerDisconnected() {
@@ -111,6 +117,17 @@ class MediaMonitorService : NotificationListenerService() {
 
     fun getLatestSnapshot(): NowPlayingSnapshot? = lastSnapshot
 
+    fun getWearStatus(): WearStatus = wearBridge.currentStatus()
+
+    fun connectBand(launchApp: Boolean) {
+        wearBridge.init(applicationContext)
+        wearBridge.connect(launchApp = launchApp)
+    }
+
+    fun resendCurrentSong() {
+        syncAll(forceFull = true)
+    }
+
     fun handleRemoteCommand(action: String) {
         val ctrl = activeController
         when (action) {
@@ -127,6 +144,67 @@ class MediaMonitorService : NotificationListenerService() {
             "next" -> ctrl?.transportControls?.skipToNext()
             "toggle_like" -> toggleLike()
         }
+    }
+
+    fun buildDiagnosticReport(): String {
+        val sb = StringBuilder()
+        val ctrl = activeController
+        if (ctrl == null) {
+            sb.appendLine("Active controller: null (未检测到网易云 MediaSession)")
+            return sb.toString()
+        }
+        sb.appendLine("Package: ${ctrl.packageName}")
+
+        val state = ctrl.playbackState
+        if (state == null) {
+            sb.appendLine("PlaybackState: null")
+        } else {
+            sb.appendLine("PlaybackState: state=${state.state}, actions=0x${state.actions.toString(16)}")
+            val custom = state.customActions
+            if (custom.isNullOrEmpty()) {
+                sb.appendLine("CustomActions: (empty)")
+            } else {
+                sb.appendLine("CustomActions (${custom.size}):")
+                custom.forEachIndexed { idx, act ->
+                    val extraKeys = act.extras?.keySet()?.joinToString(",") ?: "none"
+                    sb.appendLine("  [$idx] action='${act.action}', name='${act.name}', extras=[$extraKeys]")
+                }
+            }
+        }
+
+        val metadata = ctrl.metadata
+        if (metadata == null) {
+            sb.appendLine("MediaMetadata: null")
+        } else {
+            val keys = metadata.keySet().sorted()
+            sb.appendLine("Metadata keys (${keys.size}): ${keys.joinToString(", ")}")
+            val userRating = metadata.getRating(MediaMetadata.METADATA_KEY_USER_RATING)
+            val rating = metadata.getRating(MediaMetadata.METADATA_KEY_RATING)
+            sb.appendLine("USER_RATING: $userRating | RATING: $rating")
+            val lyricLen = extractLyricInfoJson(metadata)?.length ?: 0
+            sb.appendLine("lyricInfo len: $lyricLen")
+        }
+
+        val sbn = findNetEaseNotification()
+        if (sbn == null) {
+            sb.appendLine("Notification: null")
+        } else {
+            val actions = sbn.notification.actions
+            if (actions.isNullOrEmpty()) {
+                sb.appendLine("Notif actions: (empty)")
+            } else {
+                sb.appendLine("Notif actions (${actions.size}):")
+                actions.forEachIndexed { idx, act ->
+                    sb.appendLine("  [$idx] title='${act.title}', hasIntent=${act.actionIntent != null}")
+                }
+            }
+            val extras = sbn.notification.extras
+            val eKeys = extras?.keySet()?.sorted()?.joinToString(", ") ?: "none"
+            sb.appendLine("Notif extras keys: $eKeys")
+            val hasCustomView = sbn.notification.contentView != null || sbn.notification.bigContentView != null
+            sb.appendLine("Notif custom RemoteViews: $hasCustomView")
+        }
+        return sb.toString().trim()
     }
 
     private fun pickController(controllers: List<MediaController>?) {
@@ -169,7 +247,7 @@ class MediaMonitorService : NotificationListenerService() {
         val durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
         val positionMs = estimatePositionMs(state, durationMs)
         val playing = isPlaying(state)
-        val likeInfo = detectLikeState(state)
+        val likeInfo = detectLikeState(state, metadata)
         val bitmap: Bitmap? = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
 
@@ -231,7 +309,7 @@ class MediaMonitorService : NotificationListenerService() {
         }
         val state = ctrl.playbackState
         val positionMs = estimatePositionMs(state, current.durationMs)
-        val likeInfo = detectLikeState(state)
+        val likeInfo = detectLikeState(state, ctrl.metadata)
         val updated = current.copy(
             positionMs = positionMs,
             isPlaying = isPlaying(state),
@@ -256,7 +334,7 @@ class MediaMonitorService : NotificationListenerService() {
         if (customAction != null) {
             try {
                 ctrl.transportControls.sendCustomAction(customAction, null)
-                val guessedLiked = !isLikedLabel(customAction.name?.toString().orEmpty())
+                val guessedLiked = !isLikedLabel("${customAction.action} ${customAction.name}")
                 wearBridge.sendRawJson(
                     ProtocolEncoder.likeResult(
                         songId,
@@ -300,16 +378,24 @@ class MediaMonitorService : NotificationListenerService() {
 
     private data class LikeInfo(val canLike: Boolean, val isLiked: Boolean)
 
-    private fun detectLikeState(state: PlaybackState?): LikeInfo {
+    private fun detectLikeState(state: PlaybackState?, metadata: MediaMetadata?): LikeInfo {
         val custom = findLikeCustomAction(state)
         if (custom != null) {
-            val label = custom.name?.toString().orEmpty()
+            val label = "${custom.action} ${custom.name}"
             return LikeInfo(canLike = true, isLiked = isLikedLabel(label))
         }
         val notifAction = findLikeNotificationAction()
         if (notifAction != null) {
             val label = notifAction.title?.toString().orEmpty()
             return LikeInfo(canLike = true, isLiked = isLikedLabel(label))
+        }
+        val userRating = try {
+            metadata?.getRating(MediaMetadata.METADATA_KEY_USER_RATING)
+        } catch (_: Throwable) {
+            null
+        }
+        if (userRating != null && userRating.hasHeart()) {
+            return LikeInfo(canLike = true, isLiked = userRating.isRated)
         }
         return LikeInfo(canLike = false, isLiked = false)
     }
@@ -321,13 +407,16 @@ class MediaMonitorService : NotificationListenerService() {
         }
     }
 
-    private fun findLikeNotificationAction(): Notification.Action? {
-        val sbn = try {
+    private fun findNetEaseNotification(): StatusBarNotification? {
+        return try {
             activeNotifications?.firstOrNull { it.packageName == NETEASE_PACKAGE }
         } catch (_: Throwable) {
             null
-        } ?: return null
+        }
+    }
 
+    private fun findLikeNotificationAction(): Notification.Action? {
+        val sbn = findNetEaseNotification() ?: return null
         return sbn.notification.actions?.firstOrNull { action ->
             val title = action.title?.toString()?.lowercase().orEmpty()
             LIKE_KEYWORDS.any { title.contains(it) }
@@ -373,5 +462,8 @@ class MediaMonitorService : NotificationListenerService() {
 
         @Volatile
         var snapshotListener: ((NowPlayingSnapshot) -> Unit)? = null
+
+        @Volatile
+        var wearStatusListener: ((WearStatus) -> Unit)? = null
     }
 }
