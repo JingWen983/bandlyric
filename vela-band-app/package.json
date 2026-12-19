@@ -3,11 +3,12 @@
   "version": "0.1.0",
   "description": "BandLyric companion quickapp for Xiaomi Smart Band 9 Pro (Xiaomi Vela)",
   "scripts": {
-    "build": "npx @aiot-toolkit/cli build || npm run fallback:build",
-    "dev": "npx @aiot-toolkit/cli server",
-    "release": "npx @aiot-toolkit/cli release",
-    "fallback:build": "node -e \"console.log('Install AIoT IDE / @aiot-toolkit/cli to package .rpk')\""
+    "build": "aiot build",
+    "dev": "aiot start",
+    "release": "aiot release"
   },
   "dependencies": {},
-  "devDependencies": {}
+  "devDependencies": {
+    "aiot-toolkit": "^2.0.5"
+  }
 }

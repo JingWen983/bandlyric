@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install dependencies (if lockfile exists)
+      - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
             npm ci
@@ -39,11 +39,11 @@ jobs:
       - name: Build QuickApp RPK
         run: npm run build
 
-      - name: Upload RPK artifact (when produced)
+      - name: Upload RPK artifact
         uses: actions/upload-artifact@v4
         with:
           name: bandlyric-vela-rpk
           path: |
             vela-band-app/dist/*.rpk
             vela-band-app/build/*.rpk
-          if-no-files-found: warn
+          if-no-files-found: error

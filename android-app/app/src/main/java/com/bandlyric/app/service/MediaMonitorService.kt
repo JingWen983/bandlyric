@@ -153,7 +153,7 @@ class MediaMonitorService : NotificationListenerService() {
         val metadata = ctrl.metadata ?: return
         val state = ctrl.playbackState
 
-        val rawLyricInfo = metadata.extras?.getString(KEY_LYRIC_INFO)
+        val rawLyricInfo = extractLyricInfoJson(metadata)
         val parsedLyric: LyricInfoPayload? = LyricInfoParser.parse(rawLyricInfo)
 
         val title = parsedLyric?.songName?.ifBlank { null }
@@ -207,9 +207,19 @@ class MediaMonitorService : NotificationListenerService() {
             wearBridge.sendRawJson(ProtocolEncoder.playbackState(snapshot))
         }
 
-        if (parsedLyric != null && (songChanged || rawLyricInfo != lastSentLyricRaw)) {
+        if (parsedLyric != null && parsedLyric.lines.isNotEmpty() && (songChanged || rawLyricInfo != lastSentLyricRaw)) {
             lastSentLyricRaw = rawLyricInfo
             wearBridge.sendRawJson(ProtocolEncoder.lyricData(songId, parsedLyric.lines))
+        }
+    }
+
+    private fun extractLyricInfoJson(metadata: MediaMetadata): String? {
+        return try {
+            metadata.getString(KEY_LYRIC_INFO)
+                ?: metadata.getText(KEY_LYRIC_INFO)?.toString()
+                ?: metadata.description.extras?.getString(KEY_LYRIC_INFO)
+        } catch (_: Throwable) {
+            null
         }
     }
 
