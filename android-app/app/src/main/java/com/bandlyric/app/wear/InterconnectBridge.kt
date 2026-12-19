@@ -375,7 +375,8 @@ class XiaomiInterconnectBridge : InterconnectBridge {
                 val send = findMethod(api.javaClass, "sendMessage", 2) { p ->
                     p[0] == String::class.java &&
                         (p[1] == ByteArray::class.java || p[1] == String::class.java)
-                } ?: run {
+                }
+                if (send == null) {
                     lastError = "找不到 sendMessage API"
                     emitStatus()
                     continue
