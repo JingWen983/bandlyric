@@ -1,0 +1,10 @@
+<script>
+export default {
+  onCreate() {
+    console.info('[BandLyric] App created')
+  },
+  onDestroy() {
+    console.info('[BandLyric] App destroyed')
+  }
+}
+</script>

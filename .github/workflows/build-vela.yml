@@ -1,0 +1,49 @@
+name: Build Vela Band RPK
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'vela-band-app/**'
+      - '.github/workflows/build-vela.yml'
+  pull_request:
+    branches: [ main, master ]
+    paths:
+      - 'vela-band-app/**'
+  workflow_dispatch:
+
+jobs:
+  build-vela:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vela-band-app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies (if lockfile exists)
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Build QuickApp RPK
+        run: npm run build
+
+      - name: Upload RPK artifact (when produced)
+        uses: actions/upload-artifact@v4
+        with:
+          name: bandlyric-vela-rpk
+          path: |
+            vela-band-app/dist/*.rpk
+            vela-band-app/build/*.rpk
+          if-no-files-found: warn

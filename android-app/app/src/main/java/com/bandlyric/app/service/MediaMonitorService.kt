@@ -1,0 +1,367 @@
+package com.bandlyric.app.service
+
+import android.app.Notification
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.util.Log
+import com.bandlyric.app.lyric.LyricInfoParser
+import com.bandlyric.app.media.CoverCompressor
+import com.bandlyric.app.model.LyricInfoPayload
+import com.bandlyric.app.model.NowPlayingSnapshot
+import com.bandlyric.app.wear.InterconnectBridge
+import com.bandlyric.app.wear.LoggingInterconnectBridge
+import com.bandlyric.app.wear.ProtocolEncoder
+
+class MediaMonitorService : NotificationListenerService() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val wearBridge: InterconnectBridge = LoggingInterconnectBridge()
+
+    private var sessionManager: MediaSessionManager? = null
+    private var activeController: MediaController? = null
+    private var lastSyncedSongId: String? = null
+    private var lastSentLyricRaw: String? = null
+    private var lastSnapshot: NowPlayingSnapshot? = null
+
+    private val sessionsChangedListener =
+        MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+            pickController(controllers)
+        }
+
+    private val controllerCallback = object : MediaController.Callback() {
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            syncAll(forceFull = false)
+        }
+
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            syncPlaybackStateOnly()
+        }
+
+        override fun onSessionDestroyed() {
+            detachController()
+        }
+    }
+
+    private val periodicCalibration = object : Runnable {
+        override fun run() {
+            val ctrl = activeController
+            if (ctrl != null && isPlaying(ctrl.playbackState)) {
+                syncPlaybackStateOnly()
+            }
+            handler.postDelayed(this, CALIBRATION_INTERVAL_MS)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        wearBridge.setCommandListener { action, _ ->
+            handler.post { handleRemoteCommand(action) }
+        }
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        Log.i(TAG, "NotificationListener connected")
+        sessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+        val component = ComponentName(this, MediaMonitorService::class.java)
+        try {
+            sessionManager?.addOnActiveSessionsChangedListener(sessionsChangedListener, component)
+            pickController(sessionManager?.getActiveSessions(component))
+        } catch (e: SecurityException) {
+            Log.e(TAG, "Missing notification listener permission", e)
+        }
+        handler.post(periodicCalibration)
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        handler.removeCallbacks(periodicCalibration)
+        try {
+            sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
+        } catch (_: Throwable) {
+        }
+        detachController()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(periodicCalibration)
+        detachController()
+        if (instance === this) {
+            instance = null
+        }
+        super.onDestroy()
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn?.packageName == NETEASE_PACKAGE) {
+            syncPlaybackStateOnly()
+        }
+    }
+
+    fun getLatestSnapshot(): NowPlayingSnapshot? = lastSnapshot
+
+    fun handleRemoteCommand(action: String) {
+        val ctrl = activeController
+        when (action) {
+            "request_sync" -> syncAll(forceFull = true)
+            "play_pause" -> {
+                if (ctrl == null) return
+                if (isPlaying(ctrl.playbackState)) {
+                    ctrl.transportControls.pause()
+                } else {
+                    ctrl.transportControls.play()
+                }
+            }
+            "prev" -> ctrl?.transportControls?.skipToPrevious()
+            "next" -> ctrl?.transportControls?.skipToNext()
+            "toggle_like" -> toggleLike()
+        }
+    }
+
+    private fun pickController(controllers: List<MediaController>?) {
+        val netease = controllers?.firstOrNull { it.packageName == NETEASE_PACKAGE }
+        if (netease?.sessionToken == activeController?.sessionToken) {
+            return
+        }
+        detachController()
+        if (netease != null) {
+            activeController = netease
+            netease.registerCallback(controllerCallback, handler)
+            Log.i(TAG, "Attached to NetEase Cloud Music session")
+            syncAll(forceFull = true)
+        }
+    }
+
+    private fun detachController() {
+        activeController?.unregisterCallback(controllerCallback)
+        activeController = null
+    }
+
+    private fun syncAll(forceFull: Boolean) {
+        val ctrl = activeController ?: return
+        val metadata = ctrl.metadata ?: return
+        val state = ctrl.playbackState
+
+        val rawLyricInfo = metadata.extras?.getString(KEY_LYRIC_INFO)
+        val parsedLyric: LyricInfoPayload? = LyricInfoParser.parse(rawLyricInfo)
+
+        val title = parsedLyric?.songName?.ifBlank { null }
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: "未知歌曲"
+        val artist = parsedLyric?.artist?.ifBlank { null }
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: "未知歌手"
+        val album = parsedLyric?.album?.ifBlank { null }
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_ALBUM)
+            ?: ""
+        val songId = parsedLyric?.songId?.ifBlank { null } ?: "$title|$artist"
+        val durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
+        val positionMs = estimatePositionMs(state, durationMs)
+        val playing = isPlaying(state)
+        val likeInfo = detectLikeState(state)
+        val bitmap: Bitmap? = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+
+        val snapshot = NowPlayingSnapshot(
+            songId = songId,
+            title = title,
+            artist = artist,
+            album = album,
+            durationMs = durationMs,
+            positionMs = positionMs,
+            isPlaying = playing,
+            isLiked = likeInfo.isLiked,
+            canLike = likeInfo.canLike,
+            hasCover = bitmap != null,
+            lyricCount = parsedLyric?.lines?.size ?: 0,
+            firstLyricPreview = parsedLyric?.lines?.firstOrNull()?.text ?: ""
+        )
+        lastSnapshot = snapshot
+        snapshotListener?.invoke(snapshot)
+
+        val songChanged = forceFull || songId != lastSyncedSongId
+        if (songChanged) {
+            lastSyncedSongId = songId
+            wearBridge.sendRawJson(ProtocolEncoder.songMeta(snapshot))
+
+            if (bitmap != null) {
+                val chunks = CoverCompressor.compressAndChunk(bitmap)
+                chunks.forEachIndexed { index, chunk ->
+                    wearBridge.sendRawJson(
+                        ProtocolEncoder.coverChunk(songId, index, chunks.size, chunk)
+                    )
+                }
+            }
+        } else {
+            wearBridge.sendRawJson(ProtocolEncoder.playbackState(snapshot))
+        }
+
+        if (parsedLyric != null && (songChanged || rawLyricInfo != lastSentLyricRaw)) {
+            lastSentLyricRaw = rawLyricInfo
+            wearBridge.sendRawJson(ProtocolEncoder.lyricData(songId, parsedLyric.lines))
+        }
+    }
+
+    private fun syncPlaybackStateOnly() {
+        val ctrl = activeController ?: return
+        val current = lastSnapshot ?: run {
+            syncAll(forceFull = true)
+            return
+        }
+        val state = ctrl.playbackState
+        val positionMs = estimatePositionMs(state, current.durationMs)
+        val likeInfo = detectLikeState(state)
+        val updated = current.copy(
+            positionMs = positionMs,
+            isPlaying = isPlaying(state),
+            isLiked = likeInfo.isLiked,
+            canLike = likeInfo.canLike
+        )
+        lastSnapshot = updated
+        snapshotListener?.invoke(updated)
+        wearBridge.sendRawJson(ProtocolEncoder.playbackState(updated))
+    }
+
+    private fun toggleLike() {
+        val ctrl = activeController
+        val songId = lastSnapshot?.songId ?: ""
+        if (ctrl == null) {
+            wearBridge.sendRawJson(ProtocolEncoder.likeResult(songId, false, false, "未检测到播放器"))
+            return
+        }
+
+        // Strategy 1: MediaSession PlaybackState.CustomAction
+        val customAction = findLikeCustomAction(ctrl.playbackState)
+        if (customAction != null) {
+            try {
+                ctrl.transportControls.sendCustomAction(customAction, null)
+                val guessedLiked = !isLikedLabel(customAction.name?.toString().orEmpty())
+                wearBridge.sendRawJson(
+                    ProtocolEncoder.likeResult(
+                        songId,
+                        true,
+                        guessedLiked,
+                        if (guessedLiked) "已收藏" else "已取消收藏"
+                    )
+                )
+                handler.postDelayed({ syncPlaybackStateOnly() }, 600L)
+                return
+            } catch (e: Throwable) {
+                Log.w(TAG, "CustomAction like failed", e)
+            }
+        }
+
+        // Strategy 2: Notification Action button PendingIntent
+        val notifAction = findLikeNotificationAction()
+        if (notifAction?.actionIntent != null) {
+            try {
+                notifAction.actionIntent.send()
+                val nextLiked = !(lastSnapshot?.isLiked ?: false)
+                wearBridge.sendRawJson(
+                    ProtocolEncoder.likeResult(
+                        songId,
+                        true,
+                        nextLiked,
+                        if (nextLiked) "已收藏" else "已取消收藏"
+                    )
+                )
+                handler.postDelayed({ syncPlaybackStateOnly() }, 600L)
+                return
+            } catch (e: Throwable) {
+                Log.w(TAG, "Notification action like failed", e)
+            }
+        }
+
+        wearBridge.sendRawJson(
+            ProtocolEncoder.likeResult(songId, false, lastSnapshot?.isLiked ?: false, "未找到收藏按钮")
+        )
+    }
+
+    private data class LikeInfo(val canLike: Boolean, val isLiked: Boolean)
+
+    private fun detectLikeState(state: PlaybackState?): LikeInfo {
+        val custom = findLikeCustomAction(state)
+        if (custom != null) {
+            val label = custom.name?.toString().orEmpty()
+            return LikeInfo(canLike = true, isLiked = isLikedLabel(label))
+        }
+        val notifAction = findLikeNotificationAction()
+        if (notifAction != null) {
+            val label = notifAction.title?.toString().orEmpty()
+            return LikeInfo(canLike = true, isLiked = isLikedLabel(label))
+        }
+        return LikeInfo(canLike = false, isLiked = false)
+    }
+
+    private fun findLikeCustomAction(state: PlaybackState?): PlaybackState.CustomAction? {
+        return state?.customActions?.firstOrNull { action ->
+            val key = "${action.action} ${action.name}".lowercase()
+            LIKE_KEYWORDS.any { key.contains(it) }
+        }
+    }
+
+    private fun findLikeNotificationAction(): Notification.Action? {
+        val sbn = try {
+            activeNotifications?.firstOrNull { it.packageName == NETEASE_PACKAGE }
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+
+        return sbn.notification.actions?.firstOrNull { action ->
+            val title = action.title?.toString()?.lowercase().orEmpty()
+            LIKE_KEYWORDS.any { title.contains(it) }
+        }
+    }
+
+    private fun isLikedLabel(label: String): Boolean {
+        val lower = label.lowercase()
+        return lower.contains("取消") ||
+            lower.contains("已收藏") ||
+            lower.contains("已喜欢") ||
+            lower.contains("unlike") ||
+            lower.contains("disfavor")
+    }
+
+    private fun isPlaying(state: PlaybackState?): Boolean {
+        return state?.state == PlaybackState.STATE_PLAYING
+    }
+
+    private fun estimatePositionMs(state: PlaybackState?, durationMs: Long): Long {
+        if (state == null) return 0L
+        var pos = state.position.coerceAtLeast(0L)
+        if (state.state == PlaybackState.STATE_PLAYING && state.lastPositionUpdateTime > 0L) {
+            val delta = (SystemClock.elapsedRealtime() - state.lastPositionUpdateTime).coerceAtLeast(0L)
+            pos += (delta * state.playbackSpeed).toLong()
+        }
+        return if (durationMs > 0L) pos.coerceAtMost(durationMs) else pos
+    }
+
+    companion object {
+        private const val TAG = "BandLyricService"
+        private const val NETEASE_PACKAGE = "com.netease.cloudmusic"
+        private const val KEY_LYRIC_INFO = "lyricInfo"
+        private const val CALIBRATION_INTERVAL_MS = 5000L
+
+        private val LIKE_KEYWORDS = listOf(
+            "收藏", "喜欢", "红心", "like", "love", "heart", "favor"
+        )
+
+        @Volatile
+        var instance: MediaMonitorService? = null
+            private set
+
+        @Volatile
+        var snapshotListener: ((NowPlayingSnapshot) -> Unit)? = null
+    }
+}

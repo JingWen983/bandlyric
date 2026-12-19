@@ -1,0 +1,23 @@
+# Android Gradle / Build
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Node / Vela QuickApp
+vela-band-app/node_modules/
+vela-band-app/dist/
+vela-band-app/build/
+vela-band-app/.quickapp/
+*.rpk
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

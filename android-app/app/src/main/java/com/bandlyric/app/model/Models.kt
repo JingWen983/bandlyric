@@ -1,0 +1,30 @@
+package com.bandlyric.app.model
+
+data class LyricLine(
+    val timeMs: Long,
+    val text: String,
+    val translation: String? = null
+)
+
+data class LyricInfoPayload(
+    val songId: String,
+    val songName: String,
+    val artist: String,
+    val album: String?,
+    val lines: List<LyricLine>
+)
+
+data class NowPlayingSnapshot(
+    val songId: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    val positionMs: Long,
+    val isPlaying: Boolean,
+    val isLiked: Boolean,
+    val canLike: Boolean,
+    val hasCover: Boolean,
+    val lyricCount: Int,
+    val firstLyricPreview: String
+)

@@ -1,0 +1,620 @@
+<template>
+  <div class="page">
+    <!-- Top bar: status dot + title/artist -->
+    <div class="header">
+      <div class="cover-wrap">
+        <image if="{{coverUri}}" class="cover" src="{{coverUri}}"></image>
+        <div if="{{!coverUri}}" class="cover-placeholder">
+          <text class="cover-placeholder-text">♪</text>
+        </div>
+      </div>
+      <div class="meta">
+        <text class="title">{{title}}</text>
+        <text class="artist">{{artist}}</text>
+      </div>
+      <div class="status-dot {{connected ? 'dot-on' : 'dot-off'}}"></div>
+    </div>
+
+    <!-- Center: synchronized lyrics -->
+    <div class="lyric-box">
+      <text class="lyric-prev">{{prevLine}}</text>
+      <text class="lyric-curr">{{currLine}}</text>
+      <text if="{{currTrans}}" class="lyric-trans">{{currTrans}}</text>
+      <text class="lyric-next">{{nextLine}}</text>
+    </div>
+
+    <!-- Progress bar -->
+    <div class="progress-section">
+      <div class="progress-track">
+        <div class="progress-fill" style="width: {{progressPercent}}%;"></div>
+      </div>
+      <div class="time-row">
+        <text class="time-text">{{posText}}</text>
+        <text class="time-text">{{durText}}</text>
+      </div>
+    </div>
+
+    <!-- Bottom controls -->
+    <div class="controls">
+      <div class="ctrl-btn" onclick="onPrev">
+        <text class="ctrl-icon">⏮</text>
+      </div>
+      <div class="ctrl-btn ctrl-main" onclick="onPlayPause">
+        <text class="ctrl-icon-main">{{isPlaying ? '⏸' : '▶'}}</text>
+      </div>
+      <div class="ctrl-btn" onclick="onNext">
+        <text class="ctrl-icon">⏭</text>
+      </div>
+      <div class="ctrl-btn {{isLiked ? 'ctrl-liked' : ''}}" onclick="onToggleLike">
+        <text class="ctrl-icon {{isLiked ? 'icon-liked' : ''}}">{{isLiked ? '♥' : '♡'}}</text>
+      </div>
+    </div>
+
+    <text if="{{toastText}}" class="toast">{{toastText}}</text>
+  </div>
+</template>
+
+<script>
+import interconnect from '@system.interconnect'
+import vibrator from '@system.vibrator'
+import brightness from '@system.brightness'
+import { buildCommand, safeParseMessage, findActiveLyricIndex, formatTime } from '../../common/protocol'
+
+export default {
+  private: {
+    connected: false,
+    conn: null,
+    songId: '',
+    title: '等待播放',
+    artist: '打开网易云音乐',
+    durationMs: 0,
+    positionMs: 0,
+    anchorTs: 0,
+    isPlaying: false,
+    isLiked: false,
+    canLike: false,
+    coverUri: '',
+    coverChunks: [],
+    coverExpected: 0,
+    coverSongId: '',
+    coverMime: 'image/jpeg',
+    lines: [],
+    activeIndex: -1,
+    prevLine: '',
+    currLine: '暂无歌词',
+    currTrans: '',
+    nextLine: '',
+    progressPercent: 0,
+    posText: '00:00',
+    durText: '00:00',
+    toastText: '',
+    tickTimer: null,
+    toastTimer: null
+  },
+
+  onInit() {
+    this.initInterconnect()
+    this.startTicker()
+    try {
+      brightness.setKeepScreenOn({ keepScreenOn: true })
+    } catch (e) {
+      // Ignore on simulator or unsupported permission state
+    }
+  },
+
+  onShow() {
+    this.sendCommand('request_sync')
+  },
+
+  onDestroy() {
+    if (this.tickTimer) {
+      clearInterval(this.tickTimer)
+      this.tickTimer = null
+    }
+    if (this.toastTimer) {
+      clearTimeout(this.toastTimer)
+      this.toastTimer = null
+    }
+    try {
+      brightness.setKeepScreenOn({ keepScreenOn: false })
+    } catch (e) {
+      // Ignore
+    }
+  },
+
+  initInterconnect() {
+    try {
+      const conn = interconnect.instance()
+      this.conn = conn
+
+      conn.onmessage = (event) => {
+        const msg = safeParseMessage(event && event.data)
+        if (msg) {
+          this.handleMessage(msg)
+        }
+      }
+
+      conn.onopen = () => {
+        this.connected = true
+        this.sendCommand('request_sync')
+      }
+
+      conn.onclose = () => {
+        this.connected = false
+      }
+
+      conn.onerror = (err) => {
+        console.warn('[BandLyric] Interconnect error:', err)
+        this.connected = false
+      }
+
+      conn.getReadyState({
+        success: (res) => {
+          this.connected = res && res.status === 1
+          if (this.connected) {
+            this.sendCommand('request_sync')
+          }
+        },
+        fail: () => {
+          this.connected = false
+        }
+      })
+    } catch (e) {
+      console.warn('[BandLyric] Interconnect unavailable:', e)
+      this.connected = false
+    }
+  },
+
+  sendCommand(action) {
+    if (!this.conn) {
+      return
+    }
+    try {
+      this.conn.send({
+        data: buildCommand(action, this.songId),
+        fail: (data, code) => {
+          console.warn('[BandLyric] Send failed:', action, code, data)
+        }
+      })
+    } catch (e) {
+      console.warn('[BandLyric] Send exception:', e)
+    }
+  },
+
+  haptic() {
+    try {
+      vibrator.vibrate({ mode: 'short' })
+    } catch (e) {
+      // Ignore
+    }
+  },
+
+  showToast(text) {
+    this.toastText = text
+    if (this.toastTimer) {
+      clearTimeout(this.toastTimer)
+    }
+    this.toastTimer = setTimeout(() => {
+      this.toastText = ''
+    }, 1800)
+  },
+
+  handleMessage(msg) {
+    const data = msg.data || {}
+    switch (msg.type) {
+      case 'song_meta':
+        this.onSongMeta(data, msg.ts)
+        break
+      case 'cover_data':
+        this.onCoverChunk(data)
+        break
+      case 'lyric_data':
+        this.onLyricData(data)
+        break
+      case 'playback_state':
+        this.onPlaybackState(data, msg.ts)
+        break
+      case 'like_result':
+        this.onLikeResult(data)
+        break
+      default:
+        break
+    }
+  },
+
+  onSongMeta(data, ts) {
+    const isNewSong = data.songId && data.songId !== this.songId
+    this.songId = data.songId || ''
+    this.title = data.title || '未知歌曲'
+    this.artist = data.artist || '未知歌手'
+    this.durationMs = Number(data.durationMs) || 0
+    this.positionMs = Number(data.positionMs) || 0
+    this.anchorTs = Number(ts) || Date.now()
+    this.isPlaying = !!data.isPlaying
+    this.isLiked = !!data.isLiked
+    this.canLike = !!data.canLike
+
+    if (isNewSong) {
+      this.lines = []
+      this.activeIndex = -1
+      this.prevLine = ''
+      this.currLine = '歌词加载中…'
+      this.currTrans = ''
+      this.nextLine = ''
+      if (!data.hasCover) {
+        this.coverUri = ''
+      }
+      this.resetCoverBuffer(this.songId, 'image/jpeg', 0)
+    }
+    this.updateProgressUI()
+  },
+
+  resetCoverBuffer(songId, mime, total) {
+    this.coverSongId = songId || ''
+    this.coverMime = mime || 'image/jpeg'
+    this.coverExpected = Number(total) || 0
+    this.coverChunks = []
+  },
+
+  onCoverChunk(data) {
+    if (!data || !data.songId || data.songId !== this.songId) {
+      return
+    }
+    const index = Number(data.index) || 0
+    const total = Number(data.total) || 0
+    if (total <= 0 || !data.chunk) {
+      return
+    }
+    if (this.coverSongId !== data.songId || this.coverExpected !== total) {
+      this.resetCoverBuffer(data.songId, data.mime, total)
+    }
+    this.coverChunks[index] = data.chunk
+
+    let received = 0
+    for (let i = 0; i < total; i++) {
+      if (typeof this.coverChunks[i] === 'string') {
+        received++
+      }
+    }
+    if (received === total) {
+      this.coverUri = 'data:' + this.coverMime + ';base64,' + this.coverChunks.join('')
+      this.coverChunks = []
+    }
+  },
+
+  onLyricData(data) {
+    if (!data || (data.songId && data.songId !== this.songId)) {
+      return
+    }
+    this.lines = Array.isArray(data.lines) ? data.lines : []
+    this.activeIndex = -1
+    if (this.lines.length === 0) {
+      this.prevLine = ''
+      this.currLine = '暂无歌词'
+      this.currTrans = ''
+      this.nextLine = ''
+    } else {
+      this.syncLyricLine()
+    }
+  },
+
+  onPlaybackState(data, ts) {
+    if (data.songId && this.songId && data.songId !== this.songId) {
+      this.sendCommand('request_sync')
+      return
+    }
+    this.isPlaying = !!data.isPlaying
+    this.positionMs = Number(data.positionMs) || 0
+    if (typeof data.durationMs === 'number' && data.durationMs > 0) {
+      this.durationMs = data.durationMs
+    }
+    this.anchorTs = Number(ts) || Date.now()
+    if (typeof data.isLiked === 'boolean') {
+      this.isLiked = data.isLiked
+    }
+    if (typeof data.canLike === 'boolean') {
+      this.canLike = data.canLike
+    }
+    this.updateProgressUI()
+    this.syncLyricLine()
+  },
+
+  onLikeResult(data) {
+    if (!data) {
+      return
+    }
+    if (typeof data.isLiked === 'boolean') {
+      this.isLiked = data.isLiked
+    }
+    if (data.message) {
+      this.showToast(data.message)
+    } else {
+      this.showToast(data.ok ? (this.isLiked ? '已收藏' : '已取消收藏') : '操作失败')
+    }
+  },
+
+  startTicker() {
+    this.tickTimer = setInterval(() => {
+      if (!this.isPlaying) {
+        return
+      }
+      const now = Date.now()
+      const elapsed = Math.max(0, now - (this.anchorTs || now))
+      this.positionMs += elapsed
+      this.anchorTs = now
+      if (this.durationMs > 0 && this.positionMs > this.durationMs) {
+        this.positionMs = this.durationMs
+      }
+      this.updateProgressUI()
+      this.syncLyricLine()
+    }, 250)
+  },
+
+  updateProgressUI() {
+    this.posText = formatTime(this.positionMs)
+    this.durText = formatTime(this.durationMs)
+    if (this.durationMs > 0) {
+      const pct = Math.min(100, Math.max(0, Math.round((this.positionMs / this.durationMs) * 100)))
+      this.progressPercent = pct
+    } else {
+      this.progressPercent = 0
+    }
+  },
+
+  syncLyricLine() {
+    if (!this.lines || this.lines.length === 0) {
+      return
+    }
+    const idx = findActiveLyricIndex(this.lines, this.positionMs)
+    if (idx === this.activeIndex) {
+      return
+    }
+    this.activeIndex = idx
+    this.prevLine = idx > 0 ? (this.lines[idx - 1].text || '') : ''
+    if (idx >= 0) {
+      this.currLine = this.lines[idx].text || ''
+      this.currTrans = this.lines[idx].tr || ''
+      this.nextLine = idx + 1 < this.lines.length ? (this.lines[idx + 1].text || '') : ''
+    } else {
+      this.currLine = this.lines[0].text || ''
+      this.currTrans = this.lines[0].tr || ''
+      this.nextLine = this.lines.length > 1 ? (this.lines[1].text || '') : ''
+    }
+  },
+
+  onPrev() {
+    this.haptic()
+    this.sendCommand('prev')
+  },
+
+  onPlayPause() {
+    this.haptic()
+    this.isPlaying = !this.isPlaying
+    this.anchorTs = Date.now()
+    this.sendCommand('play_pause')
+  },
+
+  onNext() {
+    this.haptic()
+    this.sendCommand('next')
+  },
+
+  onToggleLike() {
+    this.haptic()
+    this.sendCommand('toggle_like')
+  }
+}
+</script>
+
+<style>
+.page {
+  width: 336px;
+  height: 480px;
+  background-color: #09090d;
+  flex-direction: column;
+  padding: 20px 18px 18px 18px;
+  justify-content: space-between;
+}
+
+.header {
+  flex-direction: row;
+  align-items: center;
+  height: 82px;
+}
+
+.cover-wrap {
+  width: 72px;
+  height: 72px;
+  border-radius: 14px;
+  background-color: #1c1c26;
+  overflow: hidden;
+  justify-content: center;
+  align-items: center;
+}
+
+.cover {
+  width: 72px;
+  height: 72px;
+  border-radius: 14px;
+  object-fit: cover;
+}
+
+.cover-placeholder {
+  width: 72px;
+  height: 72px;
+  justify-content: center;
+  align-items: center;
+  background-color: #20202c;
+  border-radius: 14px;
+}
+
+.cover-placeholder-text {
+  font-size: 30px;
+  color: #8b8fa3;
+}
+
+.meta {
+  flex: 1;
+  flex-direction: column;
+  margin-left: 14px;
+  margin-right: 8px;
+  justify-content: center;
+}
+
+.title {
+  font-size: 24px;
+  font-weight: bold;
+  color: #ffffff;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.artist {
+  font-size: 18px;
+  color: #9ba1b4;
+  margin-top: 6px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+}
+
+.dot-on {
+  background-color: #34d399;
+}
+
+.dot-off {
+  background-color: #52525b;
+}
+
+.lyric-box {
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 8px 4px;
+}
+
+.lyric-prev {
+  font-size: 18px;
+  color: #6b7280;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-bottom: 12px;
+}
+
+.lyric-curr {
+  font-size: 26px;
+  font-weight: bold;
+  color: #f9fafb;
+  text-align: center;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+
+.lyric-trans {
+  font-size: 17px;
+  color: #a5b4fc;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-top: 6px;
+}
+
+.lyric-next {
+  font-size: 18px;
+  color: #6b7280;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-top: 12px;
+}
+
+.progress-section {
+  flex-direction: column;
+  margin-bottom: 12px;
+}
+
+.progress-track {
+  width: 300px;
+  height: 6px;
+  border-radius: 3px;
+  background-color: #262632;
+}
+
+.progress-fill {
+  height: 6px;
+  border-radius: 3px;
+  background-color: #ff4d6d;
+}
+
+.time-row {
+  flex-direction: row;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+
+.time-text {
+  font-size: 15px;
+  color: #8b8fa3;
+}
+
+.controls {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  height: 68px;
+}
+
+.ctrl-btn {
+  width: 62px;
+  height: 62px;
+  border-radius: 31px;
+  background-color: #191923;
+  justify-content: center;
+  align-items: center;
+}
+
+.ctrl-main {
+  width: 72px;
+  height: 72px;
+  border-radius: 36px;
+  background-color: #ff4d6d;
+}
+
+.ctrl-liked {
+  background-color: #3a1622;
+}
+
+.ctrl-icon {
+  font-size: 26px;
+  color: #e5e7eb;
+}
+
+.ctrl-icon-main {
+  font-size: 28px;
+  color: #ffffff;
+}
+
+.icon-liked {
+  color: #ff4d6d;
+}
+
+.toast {
+  position: fixed;
+  bottom: 94px;
+  left: 68px;
+  width: 200px;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background-color: #27273a;
+  color: #ffffff;
+  font-size: 16px;
+  text-align: center;
+}
+</style>
