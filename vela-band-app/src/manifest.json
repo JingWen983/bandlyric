@@ -10,6 +10,9 @@
   ],
   "features": [
     {
+      "name": "system.app"
+    },
+    {
       "name": "system.interconnect"
     },
     {
