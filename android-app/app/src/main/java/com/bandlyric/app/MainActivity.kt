@@ -142,8 +142,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderSnapshot(snapshot: NowPlayingSnapshot) {
         val stateLabel = if (snapshot.isPlaying) "播放中" else "已暂停"
+        val coverText = if (snapshot.coverSummary.isNotBlank()) snapshot.coverSummary else if (snapshot.hasCover) "已获取" else "无"
         tvSongInfo.text = "当前歌曲：${snapshot.title} - ${snapshot.artist} ($stateLabel)\n" +
-            "songId: ${snapshot.songId}\n封面：${if (snapshot.hasCover) "已获取" else "无"}"
+            "songId: ${snapshot.songId}\n封面：$coverText | 背景：${snapshot.bgColor}"
 
         tvLyricPreview.text = if (snapshot.lyricCount > 0) {
             "LyricInfo 状态：已读取 ${snapshot.lyricCount} 行歌词\n首句：${snapshot.firstLyricPreview}"

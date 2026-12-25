@@ -126,7 +126,7 @@ import brightness from '@system.brightness'
 import { buildCommand, safeParseMessage, findActiveLyricIndex, formatTime } from '../../common/protocol'
 
 // Non-reactive module-level state to keep Xiaomi Vela QuickJS heap usage minimal
-const MAX_COVER_CHUNKS = 36
+const MAX_COVER_CHUNKS = 40
 const MAX_LYRIC_CHUNKS = 20
 const FILE_OP_TIMEOUT_MS = 5000
 const COVER_DIR = 'internal://cache'

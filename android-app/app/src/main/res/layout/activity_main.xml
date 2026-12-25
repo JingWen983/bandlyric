@@ -69,7 +69,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:checked="false"
-            android:text="封面改用 PNG 格式（128×128，透明圆角）" />
+            android:text="封面改用 PNG 格式（自动缩放 ≤24KB，透明圆角）" />
 
         <TextView
             android:id="@+id/tvSongInfo"

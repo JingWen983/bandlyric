@@ -470,7 +470,10 @@ class XiaomiInterconnectBridge : InterconnectBridge {
                     "equals" -> proxy === args?.firstOrNull()
                     else -> {
                         try {
-                            val raw = args?.firstOrNull { it is ByteArray || it is String }
+                            // CRITICAL: args[0] is nodeId (String) and args[1] is payload (ByteArray).
+                            // Always prefer ByteArray first so nodeId is never mistaken for the message body!
+                            val raw = args?.firstOrNull { it is ByteArray }
+                                ?: args?.lastOrNull { it is String && it.trimStart().let { s -> s.startsWith("{") || s.startsWith("\"") } }
                             val text = when (raw) {
                                 is ByteArray -> String(raw, StandardCharsets.UTF_8)
                                 is String -> raw
@@ -480,7 +483,9 @@ class XiaomiInterconnectBridge : InterconnectBridge {
                                 handleIncomingMessage(text)
                             }
                         } catch (t: Throwable) {
+                            lastError = "解析上行异常: ${shortError(t)}"
                             Log.w(TAG, "Handle band message failed", t)
+                            emitStatus()
                         }
                         defaultPrimitiveValue(method.returnType)
                     }
@@ -508,7 +513,9 @@ class XiaomiInterconnectBridge : InterconnectBridge {
                     else -> return
                 }
             } catch (t: Throwable) {
+                lastError = "解析指令失败: ${trimmed.take(40)}"
                 Log.w(TAG, "Failed to parse band message: $trimmed", t)
+                emitStatus()
                 return
             }
         }
@@ -694,7 +701,7 @@ class XiaomiInterconnectBridge : InterconnectBridge {
     companion object {
         private const val TAG = "BandLyricWear"
         const val WEAR_ENTRY_ROUTE = "/pages/index"
-        private const val MAX_QUEUE_SIZE = 64
+        private const val MAX_QUEUE_SIZE = 72
         private const val MAX_SINGLE_MESSAGE_BYTES = 2_048
         private const val SEND_ACK_TIMEOUT_MS = 2_500L
         private const val SEND_PACE_MS = 180L

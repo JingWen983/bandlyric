@@ -34,9 +34,17 @@ class MediaMonitorService : NotificationListenerService() {
     private var sessionManager: MediaSessionManager? = null
     private var activeController: MediaController? = null
     private var lastSyncedSongId: String? = null
+    private var lastSyncedCoverHash: Int = 0
+    private var lastSyncedCoverSongId: String? = null
+    private var lastSyncedCoverUsePng: Boolean = false
+    private var lastCoverSummary: String = "无"
     private var lastSentLyricRaw: String? = null
     private var lastFullSyncElapsedMs: Long = 0L
     private var lastSnapshot: NowPlayingSnapshot? = null
+
+    private val pendingMetadataSync = Runnable {
+        syncAll(forceFull = false)
+    }
 
     private val sessionsChangedListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
@@ -45,7 +53,9 @@ class MediaMonitorService : NotificationListenerService() {
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
-            syncAll(forceFull = false)
+            // Coalesce NetEase's rapid multi-step metadata updates (title -> lyric -> cover)
+            handler.removeCallbacks(pendingMetadataSync)
+            handler.postDelayed(pendingMetadataSync, METADATA_DEBOUNCE_MS)
         }
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
@@ -98,6 +108,7 @@ class MediaMonitorService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         handler.removeCallbacks(periodicCalibration)
+        handler.removeCallbacks(pendingMetadataSync)
         try {
             sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
         } catch (_: Throwable) {
@@ -107,6 +118,7 @@ class MediaMonitorService : NotificationListenerService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(periodicCalibration)
+        handler.removeCallbacks(pendingMetadataSync)
         detachController()
         if (instance === this) {
             instance = null
@@ -116,6 +128,17 @@ class MediaMonitorService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn?.packageName == NETEASE_PACKAGE) {
+            val ctrl = activeController
+            val meta = ctrl?.metadata
+            if (isSendCoverEnabled() && lastSyncedCoverHash == 0 && meta != null) {
+                val bmp = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                    ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                if (bmp != null) {
+                    handler.removeCallbacks(pendingMetadataSync)
+                    handler.postDelayed(pendingMetadataSync, METADATA_DEBOUNCE_MS)
+                    return
+                }
+            }
             syncPlaybackStateOnly()
         }
     }
@@ -154,8 +177,11 @@ class MediaMonitorService : NotificationListenerService() {
     }
 
     fun resendCurrentSong() {
+        handler.removeCallbacks(pendingMetadataSync)
         wearBridge.clearPendingQueue()
         lastSentLyricRaw = null
+        lastSyncedCoverHash = 0
+        lastSyncedCoverSongId = null
         syncAll(forceFull = true)
     }
 
@@ -302,7 +328,11 @@ class MediaMonitorService : NotificationListenerService() {
     }
 
     private fun resetToIdle() {
+        handler.removeCallbacks(pendingMetadataSync)
         lastSyncedSongId = null
+        lastSyncedCoverHash = 0
+        lastSyncedCoverSongId = null
+        lastCoverSummary = "无"
         lastSentLyricRaw = null
         val idle = NowPlayingSnapshot(
             songId = "",
@@ -351,14 +381,38 @@ class MediaMonitorService : NotificationListenerService() {
         val bitmap: Bitmap? = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
         val coverEnabled = isSendCoverEnabled()
-        val coverPayload = if (coverEnabled && bitmap != null) {
-            CoverCompressor.compressAndChunk(bitmap, usePng = isUsePngCover())
+        val usePng = isUsePngCover()
+        val coverHash = if (bitmap != null) CoverCompressor.computeBitmapHash(bitmap) else 0
+        val songChanged = forceFull || songId != lastSyncedSongId
+        // Detect late-arriving or swapped cover art even when songId didn't change
+        val coverChanged = coverEnabled && bitmap != null && (
+            songChanged ||
+                coverHash != lastSyncedCoverHash ||
+                lastSyncedCoverSongId != songId ||
+                usePng != lastSyncedCoverUsePng
+            )
+        val coverPayload = if (coverChanged && bitmap != null) {
+            CoverCompressor.compressAndChunk(bitmap, usePng = usePng)
         } else {
             null
         }
         val bgColor = coverPayload?.bgColor
             ?: if (bitmap != null) CoverCompressor.extractAmbientColorHex(bitmap)
             else CoverCompressor.defaultBgColor()
+
+        if (coverPayload != null) {
+            val fmt = if (coverPayload.mime == "image/png") "PNG" else "JPG"
+            val kb = String.format("%.1f", coverPayload.sizeBytes / 1024f)
+            lastCoverSummary = if (coverPayload.chunks.isNotEmpty()) {
+                "$fmt ${coverPayload.sizePx}×${coverPayload.sizePx} · ${kb}KB (${coverPayload.chunks.size}片)"
+            } else {
+                "$fmt 过大已跳过 (${kb}KB)"
+            }
+        } else if (!coverEnabled) {
+            lastCoverSummary = "已关闭封面发送"
+        } else if (bitmap == null) {
+            lastCoverSummary = "等待封面"
+        }
 
         val snapshot = NowPlayingSnapshot(
             songId = songId,
@@ -370,7 +424,8 @@ class MediaMonitorService : NotificationListenerService() {
             isPlaying = playing,
             isLiked = likeInfo.isLiked,
             canLike = likeInfo.canLike,
-            hasCover = bitmap != null,
+            hasCover = coverEnabled && bitmap != null,
+            coverSummary = lastCoverSummary,
             bgColor = bgColor,
             volumePct = readMusicVolumePct(),
             lyricCount = parsedLyric?.lines?.size ?: 0,
@@ -379,14 +434,22 @@ class MediaMonitorService : NotificationListenerService() {
         lastSnapshot = snapshot
         snapshotListener?.invoke(snapshot)
 
-        val songChanged = forceFull || songId != lastSyncedSongId
-        if (songChanged) {
+        if (songChanged || coverChanged) {
             lastFullSyncElapsedMs = SystemClock.elapsedRealtime()
             lastSyncedSongId = songId
-            val metaSnapshot = snapshot.copy(hasCover = coverPayload != null && coverPayload.chunks.isNotEmpty())
+            // Clear any stale queued chunks from the previous track/cover before pushing fresh art
+            if (coverChanged) {
+                wearBridge.clearPendingQueue()
+            }
+            val metaSnapshot = snapshot.copy(
+                hasCover = coverEnabled && bitmap != null && (coverPayload == null || coverPayload.chunks.isNotEmpty())
+            )
             wearBridge.sendRawJson(ProtocolEncoder.songMeta(metaSnapshot))
 
             if (coverPayload != null && coverPayload.chunks.isNotEmpty()) {
+                lastSyncedCoverHash = coverHash
+                lastSyncedCoverSongId = songId
+                lastSyncedCoverUsePng = usePng
                 coverPayload.chunks.forEachIndexed { index, chunk ->
                     wearBridge.sendRawJson(
                         ProtocolEncoder.coverChunk(
@@ -398,12 +461,15 @@ class MediaMonitorService : NotificationListenerService() {
                         )
                     )
                 }
+            } else if (songChanged) {
+                lastSyncedCoverHash = 0
+                lastSyncedCoverSongId = null
             }
         } else {
             wearBridge.sendRawJson(ProtocolEncoder.playbackState(snapshot))
         }
 
-        if (parsedLyric != null && parsedLyric.lines.isNotEmpty() && (songChanged || rawLyricInfo != lastSentLyricRaw)) {
+        if (parsedLyric != null && parsedLyric.lines.isNotEmpty() && (songChanged || coverChanged || rawLyricInfo != lastSentLyricRaw)) {
             lastSentLyricRaw = rawLyricInfo
             ProtocolEncoder.lyricDataChunks(songId, parsedLyric.lines).forEach { frame ->
                 wearBridge.sendRawJson(frame)
@@ -580,6 +646,7 @@ class MediaMonitorService : NotificationListenerService() {
         private const val NETEASE_STAR_ACTION = "com.netease.cloudmusic.STAR"
         private const val UCAR_COLLECT_ACTION = "ucar.media.action.COLLECT"
         private const val KEY_LYRIC_INFO = "lyricInfo"
+        private const val METADATA_DEBOUNCE_MS = 300L
         private const val CALIBRATION_INTERVAL_MS = 5000L
         private const val PREFS_NAME = "bandlyric_prefs"
         private const val PREF_SEND_COVER = "send_cover"
