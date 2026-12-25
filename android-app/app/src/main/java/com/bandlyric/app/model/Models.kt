@@ -25,6 +25,7 @@ data class NowPlayingSnapshot(
     val isLiked: Boolean,
     val canLike: Boolean,
     val hasCover: Boolean,
+    val bgColor: String,
     val volumePct: Int,
     val lyricCount: Int,
     val firstLyricPreview: String

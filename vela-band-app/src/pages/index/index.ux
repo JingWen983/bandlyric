@@ -1,72 +1,101 @@
 <template>
-  <div class="page">
-    <!-- Top bar: cover + title/artist + connection dot -->
+  <div class="page" style="background-color: {{bgColor}};">
+    <!-- Top header bar (matches reference layout: < AppName/Title   9:28) -->
     <div class="header">
-      <div class="cover-wrap">
-        <image if="{{coverUri}}" class="cover" src="{{coverUri}}"></image>
-        <div if="{{!coverUri}}" class="cover-placeholder">
-          <image class="cover-note-icon" src="/common/icons/music_note.png"></image>
+      <div class="header-left" onclick="onHeaderBack">
+        <image class="back-icon" src="/common/icons/back.png"></image>
+        <text class="header-title">{{viewMode === 'cover' ? 'BandLyric' : title}}</text>
+      </div>
+      <div class="header-right">
+        <div class="status-dot {{connected ? 'dot-on' : 'dot-off'}}"></div>
+        <text class="clock-text">{{clockText}}</text>
+      </div>
+    </div>
+
+    <!-- View 1: Cover view (tap cover/title/artist area to enter lyrics view) -->
+    <div if="{{viewMode === 'cover'}}" class="view-container">
+      <div class="cover-hero" onclick="openLyrics">
+        <div class="cover-wrap">
+          <image if="{{coverUri}}" class="cover-img" src="{{coverUri}}"></image>
+          <div if="{{!coverUri}}" class="cover-placeholder">
+            <image class="cover-note-icon" src="/common/icons/music_note.png"></image>
+          </div>
+        </div>
+        <text class="cover-title">{{title}}</text>
+        <text class="cover-artist">{{artist}}</text>
+      </div>
+
+      <!-- Bottom controls: pill Prev, circular progress-ring Play/Pause, pill Next -->
+      <div class="cover-controls">
+        <div class="pill-btn" onclick="onPrev">
+          <image class="pill-icon" src="/common/icons/prev.png"></image>
+        </div>
+
+        <stack class="play-ring-stack" onclick="onPlayPause">
+          <progress type="arc" class="play-arc" percent="{{progressPercent}}"></progress>
+          <div class="play-inner-wrap">
+            <div class="play-inner-btn">
+              <image if="{{isPlaying}}" class="play-icon" src="/common/icons/pause.png"></image>
+              <image if="{{!isPlaying}}" class="play-icon-play" src="/common/icons/play.png"></image>
+            </div>
+          </div>
+        </stack>
+
+        <div class="pill-btn" onclick="onNext">
+          <image class="pill-icon" src="/common/icons/next.png"></image>
         </div>
       </div>
-      <div class="meta">
-        <text class="title">{{title}}</text>
-        <text class="artist">{{artist}}</text>
-      </div>
-      <div class="status-dot {{connected ? 'dot-on' : 'dot-off'}}"></div>
     </div>
 
-    <!-- Center: synchronized lyrics -->
-    <div class="lyric-box">
-      <text class="lyric-prev">{{prevLine}}</text>
-      <text class="lyric-curr">{{currLine}}</text>
-      <text if="{{currTrans}}" class="lyric-trans">{{currTrans}}</text>
-      <text class="lyric-next">{{nextLine}}</text>
-    </div>
-
-    <!-- Progress bar (tap left/right time labels for -15s / +15s seek) -->
-    <div class="progress-section">
-      <div class="progress-track">
-        <div class="progress-fill" style="width: {{progressPercent}}%;"></div>
+    <!-- View 2: Lyrics view (swipe left to return to cover view) -->
+    <div
+      if="{{viewMode === 'lyrics'}}"
+      class="view-container"
+      @swipe="onLyricSwipe"
+      @touchstart="onLyricTouchStart"
+      @touchend="onLyricTouchEnd"
+    >
+      <div class="lyric-area">
+        <text class="lyric-far">{{prev2Line}}</text>
+        <text class="lyric-near">{{prevLine}}</text>
+        <text class="lyric-curr">{{currLine}}</text>
+        <text if="{{currTrans}}" class="lyric-trans">{{currTrans}}</text>
+        <text class="lyric-near">{{nextLine}}</text>
+        <text class="lyric-far">{{next2Line}}</text>
+        <text class="swipe-hint">左滑返回封面</text>
       </div>
-      <div class="time-row">
-        <div class="time-tap" onclick="onSeekBack">
-          <text class="time-text">{{posText}} -15s</text>
+
+      <!-- Progress bar (tap left/right timestamps for -15s / +15s seek) -->
+      <div class="progress-section">
+        <div class="progress-track">
+          <div class="progress-fill" style="width: {{progressPercent}}%;"></div>
         </div>
-        <div class="time-tap" onclick="onSeekForward">
-          <text class="time-text">+15s {{durText}}</text>
+        <div class="time-row">
+          <div class="time-tap" onclick="onSeekBack">
+            <text class="time-text">{{posText}} -15s</text>
+          </div>
+          <div class="time-tap" onclick="onSeekForward">
+            <text class="time-text">+15s {{durText}}</text>
+          </div>
         </div>
       </div>
-    </div>
 
-    <!-- Primary playback & favorite controls (PNG icons so band font coverage is never an issue) -->
-    <div class="controls">
-      <div class="ctrl-btn" onclick="onPrev">
-        <image class="ctrl-img" src="/common/icons/prev.png"></image>
-      </div>
-      <div class="ctrl-btn ctrl-main" onclick="onPlayPause">
-        <image if="{{isPlaying}}" class="ctrl-img-main" src="/common/icons/pause.png"></image>
-        <image if="{{!isPlaying}}" class="ctrl-img-main" src="/common/icons/play.png"></image>
-      </div>
-      <div class="ctrl-btn" onclick="onNext">
-        <image class="ctrl-img" src="/common/icons/next.png"></image>
-      </div>
-      <div class="ctrl-btn {{isLiked ? 'ctrl-liked' : ''}}" onclick="onToggleLike">
-        <image if="{{isLiked}}" class="ctrl-img" src="/common/icons/heart_filled.png"></image>
-        <image if="{{!isLiked}}" class="ctrl-img" src="/common/icons/heart_outline.png"></image>
-      </div>
-    </div>
-
-    <!-- Phone volume & sync utility bar -->
-    <div class="util-row">
-      <div class="util-btn" onclick="onVolumeDown">
-        <image class="util-img" src="/common/icons/vol_down.png"></image>
-      </div>
-      <text class="vol-text">{{volumeText}}</text>
-      <div class="util-btn" onclick="onVolumeUp">
-        <image class="util-img" src="/common/icons/vol_up.png"></image>
-      </div>
-      <div class="util-btn util-sync" onclick="onRequestSync">
-        <image class="util-img" src="/common/icons/sync.png"></image>
+      <!-- Favorite, phone volume & sync pill bar -->
+      <div class="lyric-utils">
+        <div class="util-btn {{isLiked ? 'util-liked' : ''}}" onclick="onToggleLike">
+          <image if="{{isLiked}}" class="util-icon-like" src="/common/icons/heart_filled.png"></image>
+          <image if="{{!isLiked}}" class="util-icon-like" src="/common/icons/heart_outline.png"></image>
+        </div>
+        <div class="util-btn" onclick="onVolumeDown">
+          <image class="util-icon" src="/common/icons/vol_down.png"></image>
+        </div>
+        <text class="vol-text">{{volumeText}}</text>
+        <div class="util-btn" onclick="onVolumeUp">
+          <image class="util-icon" src="/common/icons/vol_up.png"></image>
+        </div>
+        <div class="util-btn" onclick="onRequestSync">
+          <image class="util-icon" src="/common/icons/sync.png"></image>
+        </div>
       </div>
     </div>
 
@@ -75,6 +104,7 @@
 </template>
 
 <script>
+import app from '@system.app'
 import interconnect from '@system.interconnect'
 import file from '@system.file'
 import vibrator from '@system.vibrator'
@@ -82,10 +112,11 @@ import brightness from '@system.brightness'
 import { buildCommand, safeParseMessage, findActiveLyricIndex, formatTime } from '../../common/protocol'
 
 // Non-reactive module-level state to keep Xiaomi Vela QuickJS heap usage minimal
-const MAX_COVER_CHUNKS = 28
+const MAX_COVER_CHUNKS = 36
 const MAX_LYRIC_CHUNKS = 20
 const FILE_OP_TIMEOUT_MS = 5000
 const COVER_DIR = 'internal://cache'
+const DEFAULT_BG_COLOR = '#2B2623'
 
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 let b64Table = null
@@ -109,6 +140,24 @@ let lyricChunks = []
 let lyricExpected = 0
 let lyricSongId = ''
 let lyricLines = []
+
+let touchStartX = 0
+let touchStartY = 0
+let clockTickCounter = 0
+
+function formatClockNow() {
+  const now = new Date()
+  const h = now.getHours()
+  const m = now.getMinutes()
+  return h + ':' + (m < 10 ? '0' : '') + m
+}
+
+function sanitizeHexColor(raw) {
+  if (typeof raw === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw)) {
+    return raw
+  }
+  return DEFAULT_BG_COLOR
+}
 
 function decodeBase64ToBytes(base64) {
   if (!b64Table) {
@@ -248,6 +297,9 @@ function cleanupOldCoverFiles(keepUri) {
 
 export default {
   private: {
+    viewMode: 'cover',
+    bgColor: DEFAULT_BG_COLOR,
+    clockText: '0:00',
     connected: false,
     songId: '',
     title: '等待播放',
@@ -260,21 +312,24 @@ export default {
     canLike: false,
     coverUri: '',
     activeIndex: -1,
+    prev2Line: '',
     prevLine: '',
     currLine: '暂无歌词',
     currTrans: '',
     nextLine: '',
+    next2Line: '',
     progressPercent: 0,
     posText: '00:00',
     durText: '00:00',
     volumePct: -1,
-    volumeText: '音量 --',
+    volumeText: '--',
     toastText: '',
     tickTimer: null,
     toastTimer: null
   },
 
   onInit() {
+    this.clockText = formatClockNow()
     cleanupOldCoverFiles('')
     this.initInterconnect()
     this.startTicker()
@@ -286,7 +341,16 @@ export default {
   },
 
   onShow() {
+    this.clockText = formatClockNow()
     this.sendCommand('request_sync')
+  },
+
+  onBackPress() {
+    if (this.viewMode === 'lyrics') {
+      this.viewMode = 'cover'
+      return true
+    }
+    return false
   },
 
   onDestroy() {
@@ -302,6 +366,59 @@ export default {
       brightness.setKeepScreenOn({ keepScreenOn: false })
     } catch (e) {
       // Ignore
+    }
+  },
+
+  onHeaderBack() {
+    this.haptic()
+    if (this.viewMode === 'lyrics') {
+      this.viewMode = 'cover'
+      return
+    }
+    try {
+      app.terminate()
+    } catch (e) {
+      // Ignore
+    }
+  },
+
+  openLyrics() {
+    this.haptic()
+    this.viewMode = 'lyrics'
+  },
+
+  closeLyrics() {
+    if (this.viewMode !== 'cover') {
+      this.haptic()
+      this.viewMode = 'cover'
+    }
+  },
+
+  onLyricSwipe(evt) {
+    if (evt && evt.direction === 'left') {
+      this.closeLyrics()
+    }
+  },
+
+  onLyricTouchStart(evt) {
+    const t = evt && evt.touches && evt.touches[0]
+    if (t) {
+      touchStartX = Number(t.clientX !== undefined ? t.clientX : t.pageX) || 0
+      touchStartY = Number(t.clientY !== undefined ? t.clientY : t.pageY) || 0
+    }
+  },
+
+  onLyricTouchEnd(evt) {
+    const list = (evt && evt.changedTouches) || (evt && evt.touches)
+    const t = list && list[0]
+    if (!t) return
+    const endX = Number(t.clientX !== undefined ? t.clientX : t.pageX) || 0
+    const endY = Number(t.clientY !== undefined ? t.clientY : t.pageY) || 0
+    const dx = endX - touchStartX
+    const dy = endY - touchStartY
+    // Swipe left returns to cover view
+    if (dx <= -45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      this.closeLyrics()
     }
   },
 
@@ -433,6 +550,9 @@ export default {
     this.isPlaying = !!data.isPlaying
     this.isLiked = !!data.isLiked
     this.canLike = !!data.canLike
+    if (data.bgColor) {
+      this.bgColor = sanitizeHexColor(data.bgColor)
+    }
     if (typeof data.volumePct === 'number' && data.volumePct >= 0) {
       this.updateVolume(data.volumePct)
     }
@@ -441,10 +561,12 @@ export default {
       lyricLines = []
       this.resetLyricBuffer(this.songId, 0)
       this.activeIndex = -1
+      this.prev2Line = ''
       this.prevLine = ''
       this.currLine = '歌词加载中…'
       this.currTrans = ''
       this.nextLine = ''
+      this.next2Line = ''
       this.resetCoverTransfer(this.songId, 0, 'jpg')
       if (!data.hasCover) {
         this.clearCoverUi()
@@ -499,7 +621,6 @@ export default {
       return
     }
     const ext = data.mime === 'image/png' ? 'png' : 'jpg'
-    // Start a fresh file transfer when chunk 0 arrives or when metadata differs
     if (coverSongId !== data.songId || coverExpected !== total || coverExt !== ext || (index === 0 && (coverNextIndex > 0 || coverFailed))) {
       this.resetCoverTransfer(data.songId, total, ext)
     }
@@ -547,7 +668,6 @@ export default {
           if (chunkIdx === total - 1) {
             const oldUri = activeCoverUri
             activeCoverUri = targetUri
-            // Bind local file URI (matches Xiaomi's official interconnect_image_demo)
             this.coverUri = targetUri
             if (oldUri && oldUri !== targetUri) {
               setTimeout(() => deleteFileQuietly(oldUri), 400)
@@ -606,10 +726,12 @@ export default {
   applyLoadedLyrics() {
     this.activeIndex = -1
     if (lyricLines.length === 0) {
+      this.prev2Line = ''
       this.prevLine = ''
       this.currLine = '暂无歌词'
       this.currTrans = ''
       this.nextLine = ''
+      this.next2Line = ''
     } else {
       this.syncLyricLine()
     }
@@ -642,13 +764,13 @@ export default {
   updateVolume(pct) {
     const clamped = Math.min(100, Math.max(0, Math.round(pct)))
     this.volumePct = clamped
-    this.volumeText = '音量 ' + clamped + '%'
+    this.volumeText = clamped + '%'
   },
 
   onVolumeResult(data) {
     if (data && typeof data.volumePct === 'number' && data.volumePct >= 0) {
       this.updateVolume(data.volumePct)
-      this.showToast(this.volumeText)
+      this.showToast('音量 ' + this.volumeText)
     }
   },
 
@@ -668,6 +790,14 @@ export default {
 
   startTicker() {
     this.tickTimer = setInterval(() => {
+      clockTickCounter++
+      if (clockTickCounter >= 8) {
+        clockTickCounter = 0
+        const nowStr = formatClockNow()
+        if (nowStr !== this.clockText) {
+          this.clockText = nowStr
+        }
+      }
       if (!this.isPlaying) {
         return
       }
@@ -703,15 +833,20 @@ export default {
       return
     }
     this.activeIndex = idx
-    this.prevLine = idx > 0 ? (lyricLines[idx - 1].text || '') : ''
     if (idx >= 0) {
+      this.prev2Line = idx > 1 ? (lyricLines[idx - 2].text || '') : ''
+      this.prevLine = idx > 0 ? (lyricLines[idx - 1].text || '') : ''
       this.currLine = lyricLines[idx].text || ''
       this.currTrans = lyricLines[idx].tr || ''
       this.nextLine = idx + 1 < lyricLines.length ? (lyricLines[idx + 1].text || '') : ''
+      this.next2Line = idx + 2 < lyricLines.length ? (lyricLines[idx + 2].text || '') : ''
     } else {
+      this.prev2Line = ''
+      this.prevLine = ''
       this.currLine = lyricLines[0].text || ''
       this.currTrans = lyricLines[0].tr || ''
       this.nextLine = lyricLines.length > 1 ? (lyricLines[1].text || '') : ''
+      this.next2Line = lyricLines.length > 2 ? (lyricLines[2].text || '') : ''
     }
   },
 
@@ -781,76 +916,52 @@ export default {
 .page {
   width: 336px;
   height: 480px;
-  background-color: #09090d;
+  background-color: #2b2623;
   flex-direction: column;
-  padding: 16px 16px 14px 16px;
-  justify-content: space-between;
 }
 
 .header {
+  height: 52px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding-left: 14px;
+  padding-right: 16px;
+  padding-top: 8px;
+}
+
+.header-left {
+  flex: 1;
   flex-direction: row;
   align-items: center;
-  height: 76px;
-}
-
-.cover-wrap {
-  width: 72px;
-  height: 72px;
-  border-radius: 14px;
-  background-color: #1c1c26;
-  justify-content: center;
-  align-items: center;
-}
-
-.cover {
-  width: 72px;
-  height: 72px;
-  border-radius: 14px;
-  object-fit: cover;
-}
-
-.cover-placeholder {
-  width: 72px;
-  height: 72px;
-  justify-content: center;
-  align-items: center;
-  background-color: #20202c;
-  border-radius: 14px;
-}
-
-.cover-note-icon {
-  width: 36px;
-  height: 36px;
-}
-
-.meta {
-  flex: 1;
-  flex-direction: column;
-  margin-left: 14px;
   margin-right: 8px;
-  justify-content: center;
 }
 
-.title {
-  font-size: 24px;
+.back-icon {
+  width: 24px;
+  height: 24px;
+  margin-right: 2px;
+}
+
+.header-title {
+  flex: 1;
+  font-size: 25px;
   font-weight: bold;
   color: #ffffff;
   lines: 1;
   text-overflow: ellipsis;
 }
 
-.artist {
-  font-size: 18px;
-  color: #9ba1b4;
-  margin-top: 6px;
-  lines: 1;
-  text-overflow: ellipsis;
+.header-right {
+  flex-direction: row;
+  align-items: center;
 }
 
 .status-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  margin-right: 6px;
 }
 
 .dot-on {
@@ -858,69 +969,230 @@ export default {
 }
 
 .dot-off {
-  background-color: #52525b;
+  background-color: rgba(255, 255, 255, 0.3);
 }
 
-.lyric-box {
+.clock-text {
+  font-size: 25px;
+  color: #ffffff;
+}
+
+.view-container {
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* ---------- View 1: Cover View ---------- */
+
+.cover-hero {
   flex: 1;
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  padding: 8px 4px;
+  padding-left: 20px;
+  padding-right: 20px;
 }
 
-.lyric-prev {
-  font-size: 18px;
-  color: #6b7280;
+.cover-wrap {
+  width: 176px;
+  height: 176px;
+  border-radius: 26px;
+  background-color: rgba(255, 255, 255, 0.10);
+  justify-content: center;
+  align-items: center;
+}
+
+.cover-img {
+  width: 176px;
+  height: 176px;
+  border-radius: 26px;
+  object-fit: cover;
+}
+
+.cover-placeholder {
+  width: 176px;
+  height: 176px;
+  border-radius: 26px;
+  background-color: rgba(255, 255, 255, 0.10);
+  justify-content: center;
+  align-items: center;
+}
+
+.cover-note-icon {
+  width: 64px;
+  height: 64px;
+}
+
+.cover-title {
+  width: 296px;
+  margin-top: 18px;
+  font-size: 28px;
+  font-weight: bold;
+  color: #ffffff;
   text-align: center;
   lines: 1;
   text-overflow: ellipsis;
-  margin-bottom: 12px;
 }
 
-.lyric-curr {
-  font-size: 26px;
-  font-weight: bold;
-  color: #f9fafb;
+.cover-artist {
+  width: 290px;
+  margin-top: 6px;
+  font-size: 19px;
+  color: rgba(255, 255, 255, 0.68);
   text-align: center;
-  lines: 2;
+  lines: 1;
   text-overflow: ellipsis;
 }
 
-.lyric-trans {
-  font-size: 17px;
-  color: #a5b4fc;
+.cover-controls {
+  height: 98px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-bottom: 18px;
+}
+
+.pill-btn {
+  width: 90px;
+  height: 64px;
+  border-radius: 32px;
+  background-color: rgba(255, 255, 255, 0.16);
+  justify-content: center;
+  align-items: center;
+}
+
+.pill-icon {
+  width: 28px;
+  height: 28px;
+}
+
+.play-ring-stack {
+  width: 84px;
+  height: 84px;
+}
+
+.play-arc {
+  width: 84px;
+  height: 84px;
+  center-x: 42px;
+  center-y: 42px;
+  radius: 39px;
+  stroke-width: 4px;
+  start-angle: 0deg;
+  total-angle: 360deg;
+  layer-color: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+.play-inner-wrap {
+  width: 84px;
+  height: 84px;
+  justify-content: center;
+  align-items: center;
+}
+
+.play-inner-btn {
+  width: 68px;
+  height: 68px;
+  border-radius: 34px;
+  background-color: rgba(255, 255, 255, 0.16);
+  justify-content: center;
+  align-items: center;
+}
+
+.play-icon {
+  width: 30px;
+  height: 30px;
+}
+
+.play-icon-play {
+  width: 30px;
+  height: 30px;
+}
+
+/* ---------- View 2: Lyrics View ---------- */
+
+.lyric-area {
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding-left: 18px;
+  padding-right: 18px;
+}
+
+.lyric-far {
+  width: 298px;
+  font-size: 16px;
+  color: rgba(255, 255, 255, 0.26);
   text-align: center;
   lines: 1;
   text-overflow: ellipsis;
   margin-top: 6px;
+  margin-bottom: 6px;
 }
 
-.lyric-next {
-  font-size: 18px;
-  color: #6b7280;
+.lyric-near {
+  width: 298px;
+  font-size: 19px;
+  color: rgba(255, 255, 255, 0.50);
   text-align: center;
   lines: 1;
   text-overflow: ellipsis;
-  margin-top: 12px;
+  margin-top: 6px;
+  margin-bottom: 6px;
+}
+
+.lyric-curr {
+  width: 298px;
+  font-size: 26px;
+  font-weight: bold;
+  color: #ffffff;
+  text-align: center;
+  lines: 2;
+  text-overflow: ellipsis;
+  margin-top: 8px;
+}
+
+.lyric-trans {
+  width: 298px;
+  font-size: 17px;
+  color: rgba(255, 255, 255, 0.72);
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-top: 6px;
+  margin-bottom: 4px;
+}
+
+.swipe-hint {
+  margin-top: 10px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.34);
+  text-align: center;
 }
 
 .progress-section {
   flex-direction: column;
-  margin-bottom: 8px;
+  padding-left: 18px;
+  padding-right: 18px;
+  margin-bottom: 10px;
 }
 
 .progress-track {
-  width: 304px;
-  height: 6px;
+  width: 300px;
+  height: 5px;
   border-radius: 3px;
-  background-color: #262632;
+  background-color: rgba(255, 255, 255, 0.22);
 }
 
 .progress-fill {
-  height: 6px;
+  height: 5px;
   border-radius: 3px;
-  background-color: #ff4d6d;
+  background-color: #ffffff;
 }
 
 .time-row {
@@ -930,91 +1202,63 @@ export default {
 }
 
 .time-tap {
-  padding: 4px 2px;
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
 
 .time-text {
   font-size: 14px;
-  color: #8b8fa3;
+  color: rgba(255, 255, 255, 0.68);
 }
 
-.controls {
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: center;
-  height: 66px;
-}
-
-.ctrl-btn {
-  width: 62px;
+.lyric-utils {
   height: 62px;
-  border-radius: 31px;
-  background-color: #191923;
-  justify-content: center;
-  align-items: center;
-}
-
-.ctrl-main {
-  width: 72px;
-  height: 66px;
-  border-radius: 33px;
-  background-color: #ff4d6d;
-}
-
-.ctrl-liked {
-  background-color: #3a1622;
-}
-
-.ctrl-img {
-  width: 28px;
-  height: 28px;
-}
-
-.ctrl-img-main {
-  width: 30px;
-  height: 30px;
-}
-
-.util-row {
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
-  height: 46px;
-  margin-top: 8px;
+  padding-left: 14px;
+  padding-right: 14px;
+  padding-bottom: 14px;
 }
 
 .util-btn {
-  width: 56px;
-  height: 42px;
-  border-radius: 14px;
-  background-color: #171721;
+  width: 52px;
+  height: 46px;
+  border-radius: 23px;
+  background-color: rgba(255, 255, 255, 0.16);
   justify-content: center;
   align-items: center;
 }
 
-.util-sync {
-  background-color: #1f2233;
+.util-liked {
+  background-color: rgba(255, 77, 109, 0.32);
 }
 
-.util-img {
+.util-icon-like {
   width: 24px;
   height: 24px;
 }
 
+.util-icon {
+  width: 22px;
+  height: 22px;
+}
+
 .vol-text {
   font-size: 16px;
-  color: #9ba1b4;
+  color: rgba(255, 255, 255, 0.85);
   text-align: center;
+  width: 48px;
 }
 
 .toast {
   position: fixed;
-  bottom: 126px;
+  bottom: 108px;
   left: 68px;
   width: 200px;
   padding: 8px 14px;
   border-radius: 16px;
-  background-color: #27273a;
+  background-color: rgba(20, 20, 24, 0.88);
   color: #ffffff;
   font-size: 16px;
   text-align: center;

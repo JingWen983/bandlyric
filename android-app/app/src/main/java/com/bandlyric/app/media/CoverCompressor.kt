@@ -1,43 +1,89 @@
 package com.bandlyric.app.media
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
 import android.util.Base64
 import java.io.ByteArrayOutputStream
 import kotlin.math.min
 
 data class CoverPayload(
     val mime: String,
+    val bgColor: String,
     val chunks: List<String>
 )
 
 /**
- * Downscales album art to match the band's rendered 72x72px cover slot 1:1
- * (zero resizing needed on the band), encodes to baseline JPEG or PNG, and
- * splits into 1024-char Base64 chunks (exact multiple of 4 for streaming decode).
+ * Computes a moody dark ambient backdrop color from album art, renders crisp
+ * anti-aliased rounded corners (matching the cover view aesthetic), encodes
+ * to baseline JPEG or PNG, and splits into 1024-char Base64 chunks.
  */
 object CoverCompressor {
 
-    private const val JPEG_SIZE_PX = 72
-    private const val JPEG_MAX_BYTES = 4_000
-    private const val PNG_PRIMARY_SIZE_PX = 64
-    private const val PNG_FALLBACK_SIZE_PX = 48
-    private const val PNG_MAX_BYTES = 16_000
+    private const val JPEG_PRIMARY_SIZE_PX = 160
+    private const val JPEG_FALLBACK_SIZE_PX = 128
+    private const val JPEG_MAX_BYTES = 10_000
+    private const val PNG_PRIMARY_SIZE_PX = 128
+    private const val PNG_FALLBACK_SIZE_PX = 96
+    private const val PNG_MAX_BYTES = 24_000
     private const val CHUNK_CHAR_SIZE = 1_024
+    private const val DEFAULT_BG_COLOR = "#2B2623"
+
+    fun extractAmbientColorHex(bitmap: Bitmap): String {
+        val sample = Bitmap.createScaledBitmap(bitmap, 16, 16, true)
+        var rSum = 0L
+        var gSum = 0L
+        var bSum = 0L
+        val total = sample.width * sample.height
+        for (y in 0 until sample.height) {
+            for (x in 0 until sample.width) {
+                val p = sample.getPixel(x, y)
+                rSum += Color.red(p)
+                gSum += Color.green(p)
+                bSum += Color.blue(p)
+            }
+        }
+        if (sample !== bitmap) {
+            sample.recycle()
+        }
+        val avgColor = Color.rgb(
+            (rSum / total).toInt(),
+            (gSum / total).toInt(),
+            (bSum / total).toInt()
+        )
+        val hsv = FloatArray(3)
+        Color.colorToHSV(avgColor, hsv)
+        // Keep backdrop muted and dark so crisp white text always has strong contrast
+        hsv[1] = (hsv[1] * 0.55f).coerceIn(0.06f, 0.42f)
+        hsv[2] = hsv[2].coerceIn(0.18f, 0.28f)
+        val toned = Color.HSVToColor(hsv)
+        return String.format("#%06X", 0xFFFFFF and toned)
+    }
 
     fun compressAndChunk(bitmap: Bitmap, usePng: Boolean = false): CoverPayload {
+        val bgColorHex = extractAmbientColorHex(bitmap)
+        val bgColorInt = Color.parseColor(bgColorHex)
+
         val (mime, bytes) = if (usePng) {
             var png = encodePng(bitmap, PNG_PRIMARY_SIZE_PX)
             if (png.size > PNG_MAX_BYTES) {
                 png = encodePng(bitmap, PNG_FALLBACK_SIZE_PX)
             }
             if (png.size > PNG_MAX_BYTES) {
-                return CoverPayload(mime = "image/png", chunks = emptyList())
+                return CoverPayload(mime = "image/png", bgColor = bgColorHex, chunks = emptyList())
             }
             "image/png" to png
         } else {
-            val jpg = encodeJpegUnderBudget(bitmap, JPEG_SIZE_PX, JPEG_MAX_BYTES)
+            var jpg = encodeJpegUnderBudget(bitmap, JPEG_PRIMARY_SIZE_PX, JPEG_MAX_BYTES, bgColorInt)
+            if (jpg.size > JPEG_MAX_BYTES) {
+                jpg = encodeJpegUnderBudget(bitmap, JPEG_FALLBACK_SIZE_PX, JPEG_MAX_BYTES, bgColorInt)
+            }
             if (jpg.size > JPEG_MAX_BYTES * 2) {
-                return CoverPayload(mime = "image/jpeg", chunks = emptyList())
+                return CoverPayload(mime = "image/jpeg", bgColor = bgColorHex, chunks = emptyList())
             }
             "image/jpeg" to jpg
         }
@@ -50,36 +96,37 @@ object CoverCompressor {
             chunks.add(base64.substring(idx, end))
             idx = end
         }
-        return CoverPayload(mime = mime, chunks = chunks)
+        return CoverPayload(mime = mime, bgColor = bgColorHex, chunks = chunks)
     }
 
     private fun encodePng(bitmap: Bitmap, sizePx: Int): ByteArray {
-        val scaled = scaleCenterCrop(bitmap, sizePx)
+        val rounded = scaleCenterCropRounded(bitmap, sizePx, bgFillColor = null)
         val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
-        if (scaled !== bitmap) {
-            scaled.recycle()
-        }
+        rounded.compress(Bitmap.CompressFormat.PNG, 100, out)
+        rounded.recycle()
         return out.toByteArray()
     }
 
-    private fun encodeJpegUnderBudget(bitmap: Bitmap, sizePx: Int, maxBytes: Int): ByteArray {
-        val scaled = scaleCenterCrop(bitmap, sizePx)
-        var quality = 72
+    private fun encodeJpegUnderBudget(
+        bitmap: Bitmap,
+        sizePx: Int,
+        maxBytes: Int,
+        bgColor: Int
+    ): ByteArray {
+        val rounded = scaleCenterCropRounded(bitmap, sizePx, bgFillColor = bgColor)
+        var quality = 74
         var bytes: ByteArray
         do {
             val out = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            rounded.compress(Bitmap.CompressFormat.JPEG, quality, out)
             bytes = out.toByteArray()
-            quality -= 12
-        } while (bytes.size > maxBytes && quality >= 24)
-        if (scaled !== bitmap) {
-            scaled.recycle()
-        }
+            quality -= 10
+        } while (bytes.size > maxBytes && quality >= 30)
+        rounded.recycle()
         return bytes
     }
 
-    private fun scaleCenterCrop(src: Bitmap, size: Int): Bitmap {
+    private fun scaleCenterCropRounded(src: Bitmap, size: Int, bgFillColor: Int?): Bitmap {
         val w = src.width
         val h = src.height
         val side = min(w, h)
@@ -90,6 +137,34 @@ object CoverCompressor {
         if (cropped !== src && cropped !== scaled) {
             cropped.recycle()
         }
-        return scaled
+
+        val result = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        if (bgFillColor != null) {
+            canvas.drawColor(bgFillColor)
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rect = RectF(0f, 0f, size.toFloat(), size.toFloat())
+        val radius = size * 0.15f
+        if (bgFillColor != null) {
+            // Mask rounded corners cleanly over the matching ambient background color
+            val layerId = canvas.saveLayer(rect, null)
+            canvas.drawRoundRect(rect, radius, radius, paint)
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+            canvas.drawBitmap(scaled, 0f, 0f, paint)
+            paint.xfermode = null
+            canvas.restoreToCount(layerId)
+        } else {
+            canvas.drawRoundRect(rect, radius, radius, paint)
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+            canvas.drawBitmap(scaled, 0f, 0f, paint)
+            paint.xfermode = null
+        }
+        if (scaled !== src) {
+            scaled.recycle()
+        }
+        return result
     }
+
+    fun defaultBgColor(): String = DEFAULT_BG_COLOR
 }

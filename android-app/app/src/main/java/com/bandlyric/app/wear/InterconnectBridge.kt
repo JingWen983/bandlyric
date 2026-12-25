@@ -694,7 +694,7 @@ class XiaomiInterconnectBridge : InterconnectBridge {
     companion object {
         private const val TAG = "BandLyricWear"
         const val WEAR_ENTRY_ROUTE = "/pages/index"
-        private const val MAX_QUEUE_SIZE = 48
+        private const val MAX_QUEUE_SIZE = 64
         private const val MAX_SINGLE_MESSAGE_BYTES = 2_048
         private const val SEND_ACK_TIMEOUT_MS = 2_500L
         private const val SEND_PACE_MS = 180L
@@ -715,6 +715,7 @@ object ProtocolEncoder {
             put("isLiked", snapshot.isLiked)
             put("canLike", snapshot.canLike)
             put("hasCover", snapshot.hasCover)
+            put("bgColor", snapshot.bgColor)
             put("volumePct", snapshot.volumePct)
         }
         return wrap("song_meta", data)

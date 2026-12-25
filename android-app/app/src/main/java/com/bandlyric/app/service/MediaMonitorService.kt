@@ -324,6 +324,15 @@ class MediaMonitorService : NotificationListenerService() {
         val likeInfo = detectLikeState(state, metadata)
         val bitmap: Bitmap? = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        val coverEnabled = isSendCoverEnabled()
+        val coverPayload = if (coverEnabled && bitmap != null) {
+            CoverCompressor.compressAndChunk(bitmap, usePng = isUsePngCover())
+        } else {
+            null
+        }
+        val bgColor = coverPayload?.bgColor
+            ?: if (bitmap != null) CoverCompressor.extractAmbientColorHex(bitmap)
+            else CoverCompressor.defaultBgColor()
 
         val snapshot = NowPlayingSnapshot(
             songId = songId,
@@ -336,6 +345,7 @@ class MediaMonitorService : NotificationListenerService() {
             isLiked = likeInfo.isLiked,
             canLike = likeInfo.canLike,
             hasCover = bitmap != null,
+            bgColor = bgColor,
             volumePct = readMusicVolumePct(),
             lyricCount = parsedLyric?.lines?.size ?: 0,
             firstLyricPreview = parsedLyric?.lines?.firstOrNull()?.text ?: ""
@@ -344,22 +354,20 @@ class MediaMonitorService : NotificationListenerService() {
         snapshotListener?.invoke(snapshot)
 
         val songChanged = forceFull || songId != lastSyncedSongId
-        val coverEnabled = isSendCoverEnabled()
         if (songChanged) {
             lastFullSyncElapsedMs = SystemClock.elapsedRealtime()
             lastSyncedSongId = songId
-            val metaSnapshot = snapshot.copy(hasCover = coverEnabled && bitmap != null)
+            val metaSnapshot = snapshot.copy(hasCover = coverPayload != null && coverPayload.chunks.isNotEmpty())
             wearBridge.sendRawJson(ProtocolEncoder.songMeta(metaSnapshot))
 
-            if (coverEnabled && bitmap != null) {
-                val payload = CoverCompressor.compressAndChunk(bitmap, usePng = isUsePngCover())
-                payload.chunks.forEachIndexed { index, chunk ->
+            if (coverPayload != null && coverPayload.chunks.isNotEmpty()) {
+                coverPayload.chunks.forEachIndexed { index, chunk ->
                     wearBridge.sendRawJson(
                         ProtocolEncoder.coverChunk(
                             songId = songId,
-                            mime = payload.mime,
+                            mime = coverPayload.mime,
                             index = index,
-                            total = payload.chunks.size,
+                            total = coverPayload.chunks.size,
                             chunk = chunk
                         )
                     )
