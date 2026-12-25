@@ -54,6 +54,7 @@ class MediaMonitorService : NotificationListenerService() {
 
         override fun onSessionDestroyed() {
             detachController()
+            resetToIdle()
         }
     }
 
@@ -298,6 +299,31 @@ class MediaMonitorService : NotificationListenerService() {
     private fun detachController() {
         activeController?.unregisterCallback(controllerCallback)
         activeController = null
+    }
+
+    private fun resetToIdle() {
+        lastSyncedSongId = null
+        lastSentLyricRaw = null
+        val idle = NowPlayingSnapshot(
+            songId = "",
+            title = "等待播放",
+            artist = "打开网易云音乐",
+            album = "",
+            durationMs = 0L,
+            positionMs = 0L,
+            isPlaying = false,
+            isLiked = false,
+            canLike = false,
+            hasCover = false,
+            bgColor = CoverCompressor.defaultBgColor(),
+            volumePct = readMusicVolumePct(),
+            lyricCount = 0,
+            firstLyricPreview = ""
+        )
+        lastSnapshot = idle
+        snapshotListener?.invoke(idle)
+        wearBridge.clearPendingQueue()
+        wearBridge.sendRawJson(ProtocolEncoder.songMeta(idle))
     }
 
     private fun syncAll(forceFull: Boolean) {

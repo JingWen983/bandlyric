@@ -31,35 +31,84 @@ object CoverCompressor {
     private const val PNG_FALLBACK_SIZE_PX = 96
     private const val PNG_MAX_BYTES = 24_000
     private const val CHUNK_CHAR_SIZE = 1_024
-    private const val DEFAULT_BG_COLOR = "#2B2623"
+    private const val DEFAULT_BG_COLOR = "#000000"
 
     fun extractAmbientColorHex(bitmap: Bitmap): String {
         val sample = Bitmap.createScaledBitmap(bitmap, 16, 16, true)
+        val hsv = FloatArray(3)
+        // Score 12 hue buckets weighted by saturation & mid-brightness so the cover's
+        // signature color pops instead of washing out to muddy gray.
+        val bucketWeight = FloatArray(12)
+        val bucketR = FloatArray(12)
+        val bucketG = FloatArray(12)
+        val bucketB = FloatArray(12)
         var rSum = 0L
         var gSum = 0L
         var bSum = 0L
         val total = sample.width * sample.height
+
         for (y in 0 until sample.height) {
             for (x in 0 until sample.width) {
                 val p = sample.getPixel(x, y)
-                rSum += Color.red(p)
-                gSum += Color.green(p)
-                bSum += Color.blue(p)
+                val r = Color.red(p)
+                val g = Color.green(p)
+                val b = Color.blue(p)
+                rSum += r
+                gSum += g
+                bSum += b
+
+                Color.RGBToHSV(r, g, b, hsv)
+                val s = hsv[1]
+                val v = hsv[2]
+                if (s >= 0.16f && v >= 0.12f && v <= 0.96f) {
+                    val idx = ((hsv[0] / 30f).toInt()).coerceIn(0, 11)
+                    // Favor clearly chromatic pixels without over-weighting tiny neon specks
+                    val w = s * s * (0.4f + v * 0.6f)
+                    bucketWeight[idx] += w
+                    bucketR[idx] += r * w
+                    bucketG[idx] += g * w
+                    bucketB[idx] += b * w
+                }
             }
         }
         if (sample !== bitmap) {
             sample.recycle()
         }
-        val avgColor = Color.rgb(
-            (rSum / total).toInt(),
-            (gSum / total).toInt(),
-            (bSum / total).toInt()
-        )
-        val hsv = FloatArray(3)
-        Color.colorToHSV(avgColor, hsv)
-        // Keep backdrop muted and dark so crisp white text always has strong contrast
-        hsv[1] = (hsv[1] * 0.55f).coerceIn(0.06f, 0.42f)
-        hsv[2] = hsv[2].coerceIn(0.18f, 0.28f)
+
+        var bestIdx = -1
+        var bestWeight = 0f
+        for (i in 0 until 12) {
+            if (bucketWeight[i] > bestWeight) {
+                bestWeight = bucketWeight[i]
+                bestIdx = i
+            }
+        }
+
+        val chosenColor = if (bestIdx >= 0 && bestWeight > 0.5f) {
+            val w = bucketWeight[bestIdx]
+            Color.rgb(
+                (bucketR[bestIdx] / w).toInt().coerceIn(0, 255),
+                (bucketG[bestIdx] / w).toInt().coerceIn(0, 255),
+                (bucketB[bestIdx] / w).toInt().coerceIn(0, 255)
+            )
+        } else {
+            Color.rgb(
+                (rSum / total).toInt(),
+                (gSum / total).toInt(),
+                (bSum / total).toInt()
+            )
+        }
+
+        Color.colorToHSV(chosenColor, hsv)
+        if (bestIdx >= 0 && bestWeight > 0.5f) {
+            // Vivid, unmistakable hue yet deep & dark for OLED readability
+            hsv[1] = (hsv[1] * 1.25f).coerceIn(0.50f, 0.85f)
+            hsv[2] = 0.17f
+        } else {
+            // Monochrome cover: keep very dark subtle neutral
+            hsv[1] = (hsv[1] * 0.6f).coerceIn(0.0f, 0.18f)
+            hsv[2] = 0.09f
+        }
         val toned = Color.HSVToColor(hsv)
         return String.format("#%06X", 0xFFFFFF and toned)
     }

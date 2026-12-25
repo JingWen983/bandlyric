@@ -1,5 +1,12 @@
 <template>
-  <div class="page" style="background-color: {{bgColor}};">
+  <div
+    class="page"
+    style="background-color: {{bgColor}};"
+    @swipe="onLyricSwipe"
+    @touchstart="onLyricTouchStart"
+    @touchmove="onLyricTouchMove"
+    @touchend="onLyricTouchEnd"
+  >
     <!-- Top header bar (matches reference layout: < AppName/Title   9:28) -->
     <div class="header">
       <div class="header-left" onclick="onHeaderBack">
@@ -53,9 +60,16 @@
       class="view-container"
       @swipe="onLyricSwipe"
       @touchstart="onLyricTouchStart"
+      @touchmove="onLyricTouchMove"
       @touchend="onLyricTouchEnd"
     >
-      <div class="lyric-area">
+      <div
+        class="lyric-area"
+        @swipe="onLyricSwipe"
+        @touchstart="onLyricTouchStart"
+        @touchmove="onLyricTouchMove"
+        @touchend="onLyricTouchEnd"
+      >
         <text class="lyric-far">{{prev2Line}}</text>
         <text class="lyric-near">{{prevLine}}</text>
         <text class="lyric-curr">{{currLine}}</text>
@@ -116,7 +130,7 @@ const MAX_COVER_CHUNKS = 36
 const MAX_LYRIC_CHUNKS = 20
 const FILE_OP_TIMEOUT_MS = 5000
 const COVER_DIR = 'internal://cache'
-const DEFAULT_BG_COLOR = '#2B2623'
+const DEFAULT_BG_COLOR = '#000000'
 
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 let b64Table = null
@@ -141,9 +155,24 @@ let lyricExpected = 0
 let lyricSongId = ''
 let lyricLines = []
 
+let touchActive = false
 let touchStartX = 0
 let touchStartY = 0
+let lastTouchX = 0
+let lastTouchY = 0
 let clockTickCounter = 0
+
+function readTouchPoint(evt, useChanged) {
+  if (!evt) return null
+  const primary = useChanged ? evt.changedTouches : evt.touches
+  const fallback = useChanged ? evt.touches : evt.changedTouches
+  const pt = (primary && primary[0]) || (fallback && fallback[0]) || null
+  if (!pt) return null
+  const x = pt.clientX !== undefined ? pt.clientX : (pt.pageX !== undefined ? pt.pageX : pt.offsetX)
+  const y = pt.clientY !== undefined ? pt.clientY : (pt.pageY !== undefined ? pt.pageY : pt.offsetY)
+  if (x === undefined && y === undefined) return null
+  return { x: Number(x) || 0, y: Number(y) || 0 }
+}
 
 function formatClockNow() {
   const now = new Date()
@@ -383,11 +412,13 @@ export default {
   },
 
   openLyrics() {
+    touchActive = false
     this.haptic()
     this.viewMode = 'lyrics'
   },
 
   closeLyrics() {
+    touchActive = false
     if (this.viewMode !== 'cover') {
       this.haptic()
       this.viewMode = 'cover'
@@ -395,29 +426,43 @@ export default {
   },
 
   onLyricSwipe(evt) {
+    if (this.viewMode !== 'lyrics') return
     if (evt && evt.direction === 'left') {
       this.closeLyrics()
     }
   },
 
   onLyricTouchStart(evt) {
-    const t = evt && evt.touches && evt.touches[0]
-    if (t) {
-      touchStartX = Number(t.clientX !== undefined ? t.clientX : t.pageX) || 0
-      touchStartY = Number(t.clientY !== undefined ? t.clientY : t.pageY) || 0
+    if (this.viewMode !== 'lyrics') return
+    const pt = readTouchPoint(evt, false)
+    if (pt) {
+      touchActive = true
+      touchStartX = pt.x
+      touchStartY = pt.y
+      lastTouchX = pt.x
+      lastTouchY = pt.y
+    }
+  },
+
+  onLyricTouchMove(evt) {
+    if (!touchActive || this.viewMode !== 'lyrics') return
+    const pt = readTouchPoint(evt, false)
+    if (pt) {
+      lastTouchX = pt.x
+      lastTouchY = pt.y
     }
   },
 
   onLyricTouchEnd(evt) {
-    const list = (evt && evt.changedTouches) || (evt && evt.touches)
-    const t = list && list[0]
-    if (!t) return
-    const endX = Number(t.clientX !== undefined ? t.clientX : t.pageX) || 0
-    const endY = Number(t.clientY !== undefined ? t.clientY : t.pageY) || 0
+    if (!touchActive || this.viewMode !== 'lyrics') return
+    touchActive = false
+    const pt = readTouchPoint(evt, true)
+    const endX = pt ? pt.x : lastTouchX
+    const endY = pt ? pt.y : lastTouchY
     const dx = endX - touchStartX
     const dy = endY - touchStartY
-    // Swipe left returns to cover view
-    if (dx <= -45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+    // Swipe left (right-to-left) returns to cover view
+    if (dx <= -32 && Math.abs(dx) > Math.abs(dy) * 0.9) {
       this.closeLyrics()
     }
   },
@@ -550,11 +595,29 @@ export default {
     this.isPlaying = !!data.isPlaying
     this.isLiked = !!data.isLiked
     this.canLike = !!data.canLike
-    if (data.bgColor) {
-      this.bgColor = sanitizeHexColor(data.bgColor)
-    }
     if (typeof data.volumePct === 'number' && data.volumePct >= 0) {
       this.updateVolume(data.volumePct)
+    }
+    if (!data.songId) {
+      this.bgColor = DEFAULT_BG_COLOR
+      lyricLines = []
+      this.resetLyricBuffer('', 0)
+      this.activeIndex = -1
+      this.prev2Line = ''
+      this.prevLine = ''
+      this.currLine = '暂无歌词'
+      this.currTrans = ''
+      this.nextLine = ''
+      this.next2Line = ''
+      this.resetCoverTransfer('', 0, 'jpg')
+      this.clearCoverUi()
+      this.updateProgressUI()
+      return
+    }
+    if (data.bgColor) {
+      this.bgColor = sanitizeHexColor(data.bgColor)
+    } else {
+      this.bgColor = DEFAULT_BG_COLOR
     }
 
     if (isNewSong) {
@@ -916,7 +979,7 @@ export default {
 .page {
   width: 336px;
   height: 480px;
-  background-color: #2b2623;
+  background-color: #000000;
   flex-direction: column;
 }
 
