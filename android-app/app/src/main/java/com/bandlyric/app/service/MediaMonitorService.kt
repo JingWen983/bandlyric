@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import com.bandlyric.app.data.BandLyricPrefs
 import com.bandlyric.app.lyric.LyricInfoParser
 import com.bandlyric.app.media.CoverCompressor
 import com.bandlyric.app.model.LyricInfoPayload
@@ -24,6 +25,9 @@ import com.bandlyric.app.model.WearStatus
 import com.bandlyric.app.wear.InterconnectBridge
 import com.bandlyric.app.wear.ProtocolEncoder
 import com.bandlyric.app.wear.XiaomiInterconnectBridge
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 
 class MediaMonitorService : NotificationListenerService() {
@@ -81,11 +85,12 @@ class MediaMonitorService : NotificationListenerService() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        _serviceConnected.value = true
         wearBridge.setCommandListener { action, data ->
             handler.post { handleRemoteCommand(action, data) }
         }
         wearBridge.setStatusListener { status ->
-            wearStatusListener?.invoke(status)
+            _wearStatus.value = status
         }
         wearBridge.init(applicationContext)
     }
@@ -122,6 +127,7 @@ class MediaMonitorService : NotificationListenerService() {
         detachController()
         if (instance === this) {
             instance = null
+            _serviceConnected.value = false
         }
         super.onDestroy()
     }
@@ -152,28 +158,16 @@ class MediaMonitorService : NotificationListenerService() {
         wearBridge.connect(launchApp = launchApp)
     }
 
-    fun isSendCoverEnabled(): Boolean {
-        return getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(PREF_SEND_COVER, true)
-    }
+    fun isSendCoverEnabled(): Boolean = BandLyricPrefs.read(this).sendCover
 
     fun setSendCoverEnabled(enabled: Boolean) {
-        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(PREF_SEND_COVER, enabled)
-            .apply()
+        BandLyricPrefs.setSendCover(this, enabled)
     }
 
-    fun isUsePngCover(): Boolean {
-        return getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(PREF_USE_PNG_COVER, false)
-    }
+    fun isUsePngCover(): Boolean = BandLyricPrefs.read(this).usePngCover
 
     fun setUsePngCover(enabled: Boolean) {
-        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(PREF_USE_PNG_COVER, enabled)
-            .apply()
+        BandLyricPrefs.setUsePngCover(this, enabled)
     }
 
     fun resendCurrentSong() {
@@ -351,7 +345,8 @@ class MediaMonitorService : NotificationListenerService() {
             firstLyricPreview = ""
         )
         lastSnapshot = idle
-        snapshotListener?.invoke(idle)
+        _coverPreview.value = null
+        _snapshot.value = idle
         wearBridge.clearPendingQueue()
         wearBridge.sendRawJson(ProtocolEncoder.songMeta(idle))
     }
@@ -432,7 +427,16 @@ class MediaMonitorService : NotificationListenerService() {
             firstLyricPreview = parsedLyric?.lines?.firstOrNull()?.text ?: ""
         )
         lastSnapshot = snapshot
-        snapshotListener?.invoke(snapshot)
+        if (bitmap == null) {
+            _coverPreview.value = null
+        } else if (songChanged || coverChanged || _coverPreview.value == null) {
+            _coverPreview.value = try {
+                Bitmap.createScaledBitmap(bitmap, 144, 144, true)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        _snapshot.value = snapshot
 
         if (songChanged || coverChanged) {
             lastFullSyncElapsedMs = SystemClock.elapsedRealtime()
@@ -504,7 +508,7 @@ class MediaMonitorService : NotificationListenerService() {
             volumePct = readMusicVolumePct()
         )
         lastSnapshot = updated
-        snapshotListener?.invoke(updated)
+        _snapshot.value = updated
         wearBridge.sendRawJson(ProtocolEncoder.playbackState(updated))
     }
 
@@ -648,22 +652,38 @@ class MediaMonitorService : NotificationListenerService() {
         private const val KEY_LYRIC_INFO = "lyricInfo"
         private const val METADATA_DEBOUNCE_MS = 300L
         private const val CALIBRATION_INTERVAL_MS = 5000L
-        private const val PREFS_NAME = "bandlyric_prefs"
-        private const val PREF_SEND_COVER = "send_cover"
-        private const val PREF_USE_PNG_COVER = "use_png_cover"
 
         private val LIKE_KEYWORDS = listOf(
             "收藏", "喜欢", "红心", "like", "love", "heart", "favor"
         )
 
+        private val _serviceConnected = MutableStateFlow(false)
+        val serviceConnected: StateFlow<Boolean> = _serviceConnected.asStateFlow()
+
+        private val _snapshot = MutableStateFlow<NowPlayingSnapshot?>(null)
+        val snapshotFlow: StateFlow<NowPlayingSnapshot?> = _snapshot.asStateFlow()
+
+        private val _coverPreview = MutableStateFlow<Bitmap?>(null)
+        val coverPreviewFlow: StateFlow<Bitmap?> = _coverPreview.asStateFlow()
+
+        private val _wearStatus = MutableStateFlow(
+            WearStatus(
+                ready = false,
+                state = "等待监听服务启动",
+                nodeId = "",
+                listenerState = "未注册",
+                sentCount = 0,
+                okCount = 0,
+                rxCount = 0,
+                lastRx = "",
+                lastRxRaw = "",
+                lastError = ""
+            )
+        )
+        val wearStatusFlow: StateFlow<WearStatus> = _wearStatus.asStateFlow()
+
         @Volatile
         var instance: MediaMonitorService? = null
             private set
-
-        @Volatile
-        var snapshotListener: ((NowPlayingSnapshot) -> Unit)? = null
-
-        @Volatile
-        var wearStatusListener: ((WearStatus) -> Unit)? = null
     }
 }

@@ -2,4 +2,60 @@
 <resources>
     <string name="app_name">BandLyric</string>
     <string name="notification_listener_label">BandLyric 媒体与歌词监听</string>
+
+    <string name="section_connection">连接与权限</string>
+    <string name="section_now_playing">正在播放</string>
+    <string name="section_transfer">传输与外观</string>
+    <string name="section_diagnostics">诊断信息</string>
+
+    <string name="perm_title">通知使用权</string>
+    <string name="perm_granted">已开启，可监听网易云音乐媒体会话</string>
+    <string name="perm_missing">未开启，点击前往系统设置授权</string>
+    <string name="perm_open_failed">无法打开系统通知使用权设置</string>
+
+    <string name="wear_title_prefix">小米手环 9 Pro</string>
+    <string name="wear_waiting_service">等待监听服务启动</string>
+    <string name="wear_btn_connect">连接并拉起手环</string>
+    <string name="wear_btn_resend">重发当前歌曲</string>
+    <string name="wear_node_none">无</string>
+
+    <string name="song_waiting">等待网易云音乐播放</string>
+    <string name="song_waiting_summary">播放后将自动同步封面、歌词与氛围背景色</string>
+    <string name="song_playing">播放中</string>
+    <string name="song_paused">已暂停</string>
+
+    <string name="lyric_title_ok">LyricInfo · 已读取 %1$d 行</string>
+    <string name="lyric_title_empty">LyricInfo · 未检测到歌词</string>
+    <string name="lyric_hint_empty">请确认 LSPosed 已启用 limczhh/LyricInfo 并勾选网易云音乐作用域</string>
+
+    <string name="cd_prev">上一首</string>
+    <string name="cd_play">播放</string>
+    <string name="cd_pause">暂停</string>
+    <string name="cd_next">下一首</string>
+    <string name="cd_like">收藏</string>
+    <string name="cd_unlike">取消收藏</string>
+    <string name="cd_cover">专辑封面</string>
+
+    <string name="pref_send_cover">发送专辑封面</string>
+    <string name="pref_send_cover_summary">切歌或封面更新时同步圆角封面与暗调背景色</string>
+    <string name="pref_use_png">封面改用 PNG 格式</string>
+    <string name="pref_use_png_summary">保留透明圆角并自动阶梯压缩至 ≤24KB</string>
+    <string name="pref_use_png_disabled_summary">需先开启「发送专辑封面」</string>
+    <string name="pref_theme">外观主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="theme_monet">动态取色（跟随系统）</string>
+
+    <string name="diag_refresh">刷新诊断信息</string>
+    <string name="diag_refresh_summary">重新采集 MediaSession、CustomActions 与上行 RX 状态</string>
+    <string name="diag_copy">复制诊断信息</string>
+    <string name="diag_copy_summary">复制到剪贴板，便于排查收藏与手环通信</string>
+    <string name="diag_placeholder">服务未连接，请先开启通知使用权</string>
+
+    <string name="msg_need_permission">请先开启通知使用权</string>
+    <string name="msg_connect_requested">正在连接并拉起手环端</string>
+    <string name="msg_resend_requested">已重新排队发送当前歌曲</string>
+    <string name="msg_diag_copied">已复制诊断信息</string>
+    <string name="msg_diag_refreshed">诊断信息已刷新</string>
 </resources>
