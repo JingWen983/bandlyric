@@ -143,17 +143,17 @@ class MainActivity : ComponentActivity() {
             val msgRematchStarted = stringResource(R.string.msg_rematch_started)
             val msgRematchEmpty = stringResource(R.string.msg_rematch_empty)
 
+            fun showMessage(text: String) {
+                scope.launch {
+                    snackbarHostState.showSnackbar(text)
+                }
+            }
+
             fun openExternalUrl(url: String) {
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 } catch (_: Throwable) {
                     showMessage(msgOpenUrlFailed)
-                }
-            }
-
-            fun showMessage(text: String) {
-                scope.launch {
-                    snackbarHostState.showSnackbar(text)
                 }
             }
 

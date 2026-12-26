@@ -230,7 +230,7 @@ class XiaomiInterconnectBridge : InterconnectBridge {
         lastError = ""
         emitStatus()
 
-        if (!isMiFitnessInstalled(ctx)) {
+        if (ctx != null && !isMiFitnessInstalled(ctx)) {
             ready = false
             connecting = false
             stateText = "未安装小米运动健康"
