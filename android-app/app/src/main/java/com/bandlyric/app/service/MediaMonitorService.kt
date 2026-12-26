@@ -801,8 +801,8 @@ class MediaMonitorService : NotificationListenerService() {
 
     private fun extractMetadataLrc(metadata: MediaMetadata): String? {
         return try {
-            val raw = metadata.getString(MediaMetadata.METADATA_KEY_LYRIC)
-                ?: metadata.getText(MediaMetadata.METADATA_KEY_LYRIC)?.toString()
+            val raw = metadata.getString(KEY_METADATA_LYRIC)
+                ?: metadata.getText(KEY_METADATA_LYRIC)?.toString()
             raw?.takeIf { it.contains('[') && it.contains(':') && it.contains(']') }
         } catch (_: Throwable) {
             null
@@ -993,6 +993,7 @@ class MediaMonitorService : NotificationListenerService() {
         private const val NETEASE_STAR_ACTION = "com.netease.cloudmusic.STAR"
         private const val UCAR_COLLECT_ACTION = "ucar.media.action.COLLECT"
         private const val KEY_LYRIC_INFO = "lyricInfo"
+        private const val KEY_METADATA_LYRIC = "android.media.metadata.LYRIC"
         private const val METADATA_DEBOUNCE_MS = 300L
         private const val CALIBRATION_INTERVAL_MS = 5000L
         private const val WEAR_RECONNECT_INTERVAL_MS = 10_000L
