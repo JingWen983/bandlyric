@@ -82,8 +82,8 @@ import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
 import top.yukonga.miuix.kmp.icon.symbol.JumpNext
 import top.yukonga.miuix.kmp.icon.symbol.JumpPrevious
 import top.yukonga.miuix.kmp.icon.symbol.Music1
-import top.yukonga.miuix.kmp.icon.symbol.PauseFill
-import top.yukonga.miuix.kmp.icon.symbol.PlayFill
+import top.yukonga.miuix.kmp.icon.symbol.Pause
+import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.XiaomiSmartBand
@@ -584,7 +584,7 @@ private fun HomePlaybackPage(
                             ) {
                                 Icon(
                                     painter = rememberSymbolPainter(
-                                        if (snap?.isPlaying == true) MiuixIcons.Symbol.PauseFill else MiuixIcons.Symbol.PlayFill,
+                                        if (snap?.isPlaying == true) MiuixIcons.Symbol.Pause else MiuixIcons.Symbol.Play,
                                         weight = SymbolWeights.Medium,
                                     ),
                                     contentDescription = stringResource(
