@@ -88,17 +88,20 @@
           <div class="lyrics-body" style="background-color: {{bgColor}};">
             <div
               class="lyric-area"
+              style="background-color: {{bgColor}};"
               @swipe="onGestureSwipe"
               @touchstart="onGestureTouchStart"
               @touchmove="onGestureTouchMove"
               @touchend="onGestureTouchEnd"
             >
-              <text class="lyric-far">{{prev2Line}}</text>
-              <text class="lyric-near">{{prevLine}}</text>
-              <text class="lyric-curr {{lyricLineAnim}}">{{currLine}}</text>
-              <text if="{{currTrans}}" class="lyric-trans {{lyricLineAnim}}">{{currTrans}}</text>
-              <text class="lyric-near">{{nextLine}}</text>
-              <text class="lyric-far">{{next2Line}}</text>
+              <div class="lyric-scroll-inner" style="background-color: {{bgColor}}; transform: {{lyricSlideTransform}};">
+                <text class="lyric-prev">{{prevLine}}</text>
+                <text class="lyric-curr">{{currLine}}</text>
+                <text if="{{currTrans}}" class="lyric-trans">{{currTrans}}</text>
+                <text class="lyric-next">{{nextLine}}</text>
+                <text class="lyric-next2">{{next2Line}}</text>
+                <text class="lyric-next3">{{next3Line}}</text>
+              </div>
             </div>
 
             <!-- Bottom bar: Play/Pause (left) & Favorite Heart (right) -->
@@ -274,9 +277,12 @@ let lastTouchY = 0
 let enteredCoverTs = 0
 let startDelayTimer = null
 let animFrameTimer = null
+let lyricSlideTimer = null
 let clockTickCounter = 0
 
-let lyricParity = false
+const LYRIC_SLIDE_MS = 280
+const LYRIC_SLIDE_OFFSET_PX = 28
+
 let prevParity = false
 let playParity = false
 let nextParity = false
@@ -473,7 +479,7 @@ export default {
     syncBtnPressed: false,
 
     // Inner-icon-only micro-interaction classes (no background, explicit center transform-origin)
-    lyricLineAnim: '',
+    lyricSlideTransform: '{"translateY":"0px"}',
     prevIconAnim: '',
     playIconAnim: '',
     nextIconAnim: '',
@@ -497,12 +503,12 @@ export default {
     canLike: false,
     coverUri: '',
     activeIndex: -1,
-    prev2Line: '',
     prevLine: '',
     currLine: '暂无歌词',
     currTrans: '',
     nextLine: '',
     next2Line: '',
+    next3Line: '',
     progressPercent: 0,
     posText: '00:00',
     durText: '00:00',
@@ -554,6 +560,10 @@ export default {
       this.toastTimer = null
     }
     this.clearTransitionTimers()
+    if (lyricSlideTimer) {
+      clearInterval(lyricSlideTimer)
+      lyricSlideTimer = null
+    }
     for (const k in btnResetTimers) {
       if (btnResetTimers[k]) clearTimeout(btnResetTimers[k])
     }
@@ -638,6 +648,10 @@ export default {
     if (this.isTransitioning || from === target) return
 
     this.clearTransitionTimers()
+    if (lyricSlideTimer) {
+      clearInterval(lyricSlideTimer)
+      lyricSlideTimer = null
+    }
     this.resetTouchState()
     this.isTransitioning = true
     this.haptic()
@@ -712,6 +726,10 @@ export default {
 
   settleView(target) {
     this.clearTransitionTimers()
+    if (lyricSlideTimer) {
+      clearInterval(lyricSlideTimer)
+      lyricSlideTimer = null
+    }
     this.viewMode = target
     this.updateHeaderTitle(target)
     this.sharedPlayActive = false
@@ -854,9 +872,24 @@ export default {
     }, durationMs || 180)
   },
 
-  triggerLyricLineAnim() {
-    lyricParity = !lyricParity
-    this.lyricLineAnim = lyricParity ? 'lyric-anim-a' : 'lyric-anim-b'
+  triggerLyricLineAnim(direction) {
+    if (lyricSlideTimer) {
+      clearInterval(lyricSlideTimer)
+      lyricSlideTimer = null
+    }
+    const startY = direction < 0 ? -LYRIC_SLIDE_OFFSET_PX : LYRIC_SLIDE_OFFSET_PX
+    const startTs = Date.now()
+    this.lyricSlideTransform = makeTranslateY(startY)
+    lyricSlideTimer = setInterval(() => {
+      const t = Math.min(1, (Date.now() - startTs) / LYRIC_SLIDE_MS)
+      const eased = easeOutCubic(t)
+      this.lyricSlideTransform = makeTranslateY(startY * (1 - eased))
+      if (t >= 1) {
+        clearInterval(lyricSlideTimer)
+        lyricSlideTimer = null
+        this.lyricSlideTransform = makeTranslateY(0)
+      }
+    }, FRAME_INTERVAL_MS)
   },
 
   // -------------------- Interconnect & Media Protocol --------------------
@@ -1021,12 +1054,12 @@ export default {
       lyricLines = []
       this.resetLyricBuffer('', 0)
       this.activeIndex = -1
-      this.prev2Line = ''
       this.prevLine = ''
       this.currLine = '暂无歌词'
       this.currTrans = ''
       this.nextLine = ''
       this.next2Line = ''
+      this.next3Line = ''
       this.resetCoverTransfer('', 0, 'jpg')
       this.clearCoverUi()
       this.updateProgressUI()
@@ -1042,12 +1075,12 @@ export default {
       lyricLines = []
       this.resetLyricBuffer(this.songId, 0)
       this.activeIndex = -1
-      this.prev2Line = ''
       this.prevLine = ''
       this.currLine = '歌词加载中…'
       this.currTrans = ''
       this.nextLine = ''
       this.next2Line = ''
+      this.next3Line = ''
       this.resetCoverTransfer(this.songId, 0, 'jpg')
       if (!data.hasCover) {
         this.clearCoverUi()
@@ -1203,12 +1236,12 @@ export default {
   applyLoadedLyrics() {
     this.activeIndex = -1
     if (lyricLines.length === 0) {
-      this.prev2Line = ''
       this.prevLine = ''
       this.currLine = '暂无歌词'
       this.currTrans = ''
       this.nextLine = ''
       this.next2Line = ''
+      this.next3Line = ''
     } else {
       this.syncLyricLine()
     }
@@ -1320,24 +1353,26 @@ export default {
     if (idx === this.activeIndex) {
       return
     }
+    const prevIdx = this.activeIndex
+    const direction = prevIdx >= 0 && idx < prevIdx ? -1 : 1
     this.activeIndex = idx
     if (idx >= 0) {
-      this.prev2Line = idx > 1 ? (lyricLines[idx - 2].text || '') : ''
       this.prevLine = idx > 0 ? (lyricLines[idx - 1].text || '') : ''
       this.currLine = lyricLines[idx].text || ''
       this.currTrans = lyricLines[idx].tr || ''
       this.nextLine = idx + 1 < lyricLines.length ? (lyricLines[idx + 1].text || '') : ''
       this.next2Line = idx + 2 < lyricLines.length ? (lyricLines[idx + 2].text || '') : ''
+      this.next3Line = idx + 3 < lyricLines.length ? (lyricLines[idx + 3].text || '') : ''
     } else {
-      this.prev2Line = ''
       this.prevLine = ''
       this.currLine = lyricLines[0].text || ''
       this.currTrans = lyricLines[0].tr || ''
       this.nextLine = lyricLines.length > 1 ? (lyricLines[1].text || '') : ''
       this.next2Line = lyricLines.length > 2 ? (lyricLines[2].text || '') : ''
+      this.next3Line = lyricLines.length > 3 ? (lyricLines[3].text || '') : ''
     }
-    if (this.viewMode === 'lyrics') {
-      this.triggerLyricLineAnim()
+    if (this.viewMode === 'lyrics' && prevIdx >= 0) {
+      this.triggerLyricLineAnim(direction)
     }
   },
 
@@ -1746,56 +1781,83 @@ export default {
   width: 336px;
   height: 334px;
   flex-shrink: 0;
+  overflow: hidden;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: flex-start;
-  padding-left: 18px;
-  padding-right: 18px;
-  padding-top: 8px;
+  padding-left: 12px;
+  padding-right: 12px;
+  padding-top: 16px;
+  background-color: #000000;
 }
 
-.lyric-far {
-  width: 300px;
-  font-size: 16px;
-  color: rgba(255, 255, 255, 0.24);
-  text-align: left;
-  lines: 1;
-  text-overflow: ellipsis;
-  margin-top: 6px;
-  margin-bottom: 6px;
+.lyric-scroll-inner {
+  width: 312px;
+  flex-shrink: 0;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: flex-start;
+  background-color: #000000;
 }
 
-.lyric-near {
-  width: 300px;
+.lyric-prev {
+  width: 312px;
   font-size: 20px;
-  color: rgba(255, 255, 255, 0.48);
+  color: rgba(255, 255, 255, 0.44);
   text-align: left;
   lines: 1;
   text-overflow: ellipsis;
-  margin-top: 7px;
-  margin-bottom: 7px;
+  margin-bottom: 10px;
 }
 
 .lyric-curr {
-  width: 300px;
-  font-size: 28px;
+  width: 312px;
+  font-size: 30px;
   font-weight: bold;
   color: #ffffff;
   text-align: left;
   lines: 2;
   text-overflow: ellipsis;
-  margin-top: 8px;
 }
 
 .lyric-trans {
-  width: 300px;
-  font-size: 18px;
+  width: 312px;
+  font-size: 19px;
   color: rgba(255, 255, 255, 0.74);
   text-align: left;
   lines: 1;
   text-overflow: ellipsis;
   margin-top: 6px;
-  margin-bottom: 4px;
+}
+
+.lyric-next {
+  width: 312px;
+  font-size: 21px;
+  color: rgba(255, 255, 255, 0.52);
+  text-align: left;
+  lines: 2;
+  text-overflow: ellipsis;
+  margin-top: 14px;
+}
+
+.lyric-next2 {
+  width: 312px;
+  font-size: 18px;
+  color: rgba(255, 255, 255, 0.34);
+  text-align: left;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-top: 10px;
+}
+
+.lyric-next3 {
+  width: 312px;
+  font-size: 16px;
+  color: rgba(255, 255, 255, 0.20);
+  text-align: left;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-top: 10px;
 }
 
 .lyrics-controls-bar {
@@ -2071,20 +2133,6 @@ export default {
 
 /* ==================== VELA SAFE MICRO-INTERACTIONS (inner icons only, explicit center transform-origin) ==================== */
 
-.lyric-anim-a {
-  animation-name: lyricRiseA;
-  animation-duration: 200ms;
-  animation-timing-function: ease-out;
-  animation-iteration-count: 1;
-}
-
-.lyric-anim-b {
-  animation-name: lyricRiseB;
-  animation-duration: 200ms;
-  animation-timing-function: ease-out;
-  animation-iteration-count: 1;
-}
-
 .icon-tap-a {
   transform: scale(1);
   animation-name: iconTapA;
@@ -2117,16 +2165,6 @@ export default {
   animation-duration: 240ms;
   animation-timing-function: ease-out;
   animation-iteration-count: 1;
-}
-
-@keyframes lyricRiseA {
-  0% { transform: translateY(6px); }
-  100% { transform: translateY(0px); }
-}
-
-@keyframes lyricRiseB {
-  0% { transform: translateY(6px); }
-  100% { transform: translateY(0px); }
 }
 
 @keyframes iconTapA {
