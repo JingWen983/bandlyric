@@ -244,8 +244,11 @@ class MainActivity : ComponentActivity() {
                             onOnlineLyricsChange = { enabled ->
                                 BandLyricPrefs.setOnlineLyricsEnabled(context, enabled)
                             },
-                            onOnlineLyricSourceChange = { index ->
-                                BandLyricPrefs.setOnlineLyricSourceIndex(context, index)
+                            onLyricSourceOrderChange = { order ->
+                                BandLyricPrefs.setOnlineLyricSourceOrder(context, order)
+                            },
+                            onDisabledLyricSourcesChange = { disabled ->
+                                BandLyricPrefs.setDisabledLyricSources(context, disabled)
                             },
                             onListenAllPlayersChange = { enabled ->
                                 BandLyricPrefs.setListenAllPlayers(context, enabled)
@@ -314,8 +317,11 @@ class MainActivity : ComponentActivity() {
                             onOnlineLyricsChange = { enabled ->
                                 BandLyricPrefs.setOnlineLyricsEnabled(context, enabled)
                             },
-                            onOnlineLyricSourceChange = { index ->
-                                BandLyricPrefs.setOnlineLyricSourceIndex(context, index)
+                            onLyricSourceOrderChange = { order ->
+                                BandLyricPrefs.setOnlineLyricSourceOrder(context, order)
+                            },
+                            onDisabledLyricSourcesChange = { disabled ->
+                                BandLyricPrefs.setDisabledLyricSources(context, disabled)
                             },
                             onListenAllPlayersChange = { enabled ->
                                 BandLyricPrefs.setListenAllPlayers(context, enabled)

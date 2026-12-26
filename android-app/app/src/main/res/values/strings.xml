@@ -61,7 +61,13 @@
 
     <string name="pref_online_lyrics">在线歌词补全</string>
     <string name="pref_online_lyrics_summary">LyricInfo 或元数据无歌词时，自动从在线源补全时间轴歌词与翻译</string>
-    <string name="pref_online_source">优先在线歌词源</string>
+    <string name="pref_online_source">歌词源优先级排序</string>
+    <string name="pref_online_source_disabled">已关闭全部在线歌词源，点击开启</string>
+    <string name="dialog_lyric_order_title">歌词源优先级排序</string>
+    <string name="dialog_lyric_order_hint">按从上到下顺序依次匹配，可用右侧箭头调整顺序，勾选框开关单个源</string>
+    <string name="dialog_reset_default">恢复默认</string>
+    <string name="cd_move_up">上移</string>
+    <string name="cd_move_down">下移</string>
     <string name="lyric_src_auto">自动（网易云 → LRCLIB → LrcApi）</string>
     <string name="lyric_src_netease">网易云音乐优先</string>
     <string name="lyric_src_lrclib">LRCLIB 优先</string>
@@ -140,7 +146,7 @@
     <string name="onboarding_perm_required_hint">必须先开启「通知使用权」才能继续下一步</string>
     <string name="onboarding_keepalive_page_title">后台保活与隐私</string>
     <string name="onboarding_privacy_title">隐私声明</string>
-    <string name="onboarding_privacy_body">无账号、无广告、无数据上报。仅在启用在线歌词补全时，向网易云音乐、LRCLIB 或 LrcApi 发送当前歌曲的歌名、歌手与时长以匹配歌词。</string>
+    <string name="onboarding_privacy_body">无账号、无广告、无数据上报。仅在启用在线歌词补全时，按你排序启用的歌词源（网易云、QQ 音乐、酷狗、汽水、LRCLIB、LrcApi）发送当前歌曲的歌名、歌手与时长以匹配歌词。</string>
     <string name="onboarding_keepalive_tip_title">HyperOS 后台建议</string>
     <string name="onboarding_keepalive_tip_body">完成电池优化授权后，建议在最近任务中将 BandLyric 加锁并开启自启动，避免熄屏后中断同步。</string>
     <string name="onboarding_prefs_page_title">偏好设置</string>

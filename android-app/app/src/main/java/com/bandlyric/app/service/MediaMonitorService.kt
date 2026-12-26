@@ -841,7 +841,7 @@ class MediaMonitorService : NotificationListenerService() {
         onDone: ((source: String?, lineCount: Int) -> Unit)?
     ) {
         val seq = onlineFetchSeq.incrementAndGet()
-        val sourcePref = BandLyricPrefs.read(this).onlineLyricSourceIndex
+        val prefs = BandLyricPrefs.read(this)
         fetchingOnlineSongId = songId
         lastSnapshot = lastSnapshot?.takeIf { it.songId == songId }?.copy(isFetchingOnlineLyric = true)
         lastSnapshot?.let { _snapshot.value = it }
@@ -852,7 +852,8 @@ class MediaMonitorService : NotificationListenerService() {
                 artist = artist,
                 album = album,
                 durationMs = durationMs,
-                sourcePreference = sourcePref,
+                sourceOrder = prefs.onlineLyricSourceOrder,
+                disabledSources = prefs.disabledLyricSources,
                 bypassCache = bypassCache
             )
             handler.post {

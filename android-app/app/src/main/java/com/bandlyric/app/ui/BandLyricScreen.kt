@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +64,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -140,7 +142,8 @@ fun BandLyricScreen(
     onSendCoverChange: (Boolean) -> Unit,
     onUsePngChange: (Boolean) -> Unit,
     onOnlineLyricsChange: (Boolean) -> Unit,
-    onOnlineLyricSourceChange: (Int) -> Unit,
+    onLyricSourceOrderChange: (List<String>) -> Unit,
+    onDisabledLyricSourcesChange: (Set<String>) -> Unit,
     onListenAllPlayersChange: (Boolean) -> Unit,
     onAllowedPlayersChange: (Set<String>) -> Unit,
     onUseGlassChange: (Boolean) -> Unit,
@@ -157,6 +160,7 @@ fun BandLyricScreen(
     val useGlass = state.settings.useGlass
     val shellBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     var showWhitelistDialog by remember { mutableStateOf(false) }
+    var showLyricOrderDialog by remember { mutableStateOf(false) }
 
     // Selection coordinator prevents indicator bounce on bottom-bar clicks vs swipes
     var selectedIndex by remember { mutableIntStateOf(0) }
@@ -313,7 +317,7 @@ fun BandLyricScreen(
                         onSendCoverChange = onSendCoverChange,
                         onUsePngChange = onUsePngChange,
                         onOnlineLyricsChange = onOnlineLyricsChange,
-                        onOnlineLyricSourceChange = onOnlineLyricSourceChange,
+                        onOpenLyricOrderDialog = { showLyricOrderDialog = true },
                         onListenAllPlayersChange = onListenAllPlayersChange,
                         onOpenWhitelistDialog = { showWhitelistDialog = true },
                         onUseGlassChange = onUseGlassChange,
@@ -335,6 +339,171 @@ fun BandLyricScreen(
             onAllowedPlayersChange = onAllowedPlayersChange,
             onDismissRequest = { showWhitelistDialog = false },
         )
+
+        LyricSourceOrderDialog(
+            show = showLyricOrderDialog,
+            sourceOrder = state.settings.onlineLyricSourceOrder,
+            disabledSources = state.settings.disabledLyricSources,
+            onOrderChange = onLyricSourceOrderChange,
+            onDisabledChange = onDisabledLyricSourcesChange,
+            onDismissRequest = { showLyricOrderDialog = false },
+        )
+    }
+}
+
+@Composable
+internal fun LyricSourceOrderDialog(
+    show: Boolean,
+    sourceOrder: List<String>,
+    disabledSources: Set<String>,
+    onOrderChange: (List<String>) -> Unit,
+    onDisabledChange: (Set<String>) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    OverlayDialog(
+        show = show,
+        title = stringResource(R.string.dialog_lyric_order_title),
+        onDismissRequest = onDismissRequest,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Text(
+                text = stringResource(R.string.dialog_lyric_order_hint),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
+            sourceOrder.forEachIndexed { idx, id ->
+                val enabled = id !in disabledSources
+                val label = BandLyricSettings.LYRIC_SOURCE_LABELS[id] ?: id
+                val desc = BandLyricSettings.LYRIC_SOURCE_DESCS[id].orEmpty()
+                val enabledRank = if (enabled) {
+                    sourceOrder.take(idx + 1).count { it !in disabledSources }.toString()
+                } else {
+                    "—"
+                }
+
+                if (idx > 0) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        state = ToggleableState(enabled),
+                        onClick = {
+                            val next = if (enabled) disabledSources + id else disabledSources - id
+                            onDisabledChange(next)
+                        },
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (enabled) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                else MiuixTheme.colorScheme.secondaryContainer,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = enabledRank,
+                            style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (enabled) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = label,
+                            style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium),
+                            color = if (enabled) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (desc.isNotBlank()) {
+                            Text(
+                                text = desc,
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            if (idx > 0) {
+                                val mutable = sourceOrder.toMutableList()
+                                val tmp = mutable[idx - 1]
+                                mutable[idx - 1] = mutable[idx]
+                                mutable[idx] = tmp
+                                onOrderChange(mutable)
+                            }
+                        },
+                        enabled = idx > 0,
+                        minWidth = 34.dp,
+                        minHeight = 34.dp,
+                    ) {
+                        Text(
+                            text = "↑",
+                            style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Bold),
+                            color = if (idx > 0) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (idx < sourceOrder.lastIndex) {
+                                val mutable = sourceOrder.toMutableList()
+                                val tmp = mutable[idx + 1]
+                                mutable[idx + 1] = mutable[idx]
+                                mutable[idx] = tmp
+                                onOrderChange(mutable)
+                            }
+                        },
+                        enabled = idx < sourceOrder.lastIndex,
+                        minWidth = 34.dp,
+                        minHeight = 34.dp,
+                    ) {
+                        Text(
+                            text = "↓",
+                            style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Bold),
+                            color = if (idx < sourceOrder.lastIndex) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = {
+                        onOrderChange(BandLyricSettings.DEFAULT_LYRIC_SOURCE_ORDER)
+                        onDisabledChange(emptySet())
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(),
+                ) {
+                    Text(text = stringResource(R.string.dialog_reset_default))
+                }
+                Button(
+                    onClick = onDismissRequest,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) {
+                    Text(text = stringResource(R.string.dialog_done))
+                }
+            }
+        }
     }
 }
 
@@ -888,7 +1057,7 @@ private fun SettingsPage(
     onSendCoverChange: (Boolean) -> Unit,
     onUsePngChange: (Boolean) -> Unit,
     onOnlineLyricsChange: (Boolean) -> Unit,
-    onOnlineLyricSourceChange: (Int) -> Unit,
+    onOpenLyricOrderDialog: () -> Unit,
     onListenAllPlayersChange: (Boolean) -> Unit,
     onOpenWhitelistDialog: () -> Unit,
     onUseGlassChange: (Boolean) -> Unit,
@@ -907,13 +1076,6 @@ private fun SettingsPage(
         stringResource(R.string.theme_light),
         stringResource(R.string.theme_dark),
         stringResource(R.string.theme_monet),
-    )
-
-    val lyricSourceItems = listOf(
-        stringResource(R.string.lyric_src_auto),
-        stringResource(R.string.lyric_src_netease),
-        stringResource(R.string.lyric_src_lrclib),
-        stringResource(R.string.lyric_src_lrcapi),
     )
 
     Scaffold(
@@ -1088,13 +1250,11 @@ private fun SettingsPage(
             // 2. 歌词获取
             item(key = "section_lyrics") {
                 LyricsSettingsCard(
-                    useGlass = useGlass,
-                    shellBackdrop = shellBackdrop,
                     onlineLyricsEnabled = state.settings.onlineLyricsEnabled,
-                    onlineLyricSourceIndex = state.settings.onlineLyricSourceIndex,
-                    lyricSourceItems = lyricSourceItems,
+                    sourceOrder = state.settings.onlineLyricSourceOrder,
+                    disabledSources = state.settings.disabledLyricSources,
                     onOnlineLyricsChange = onOnlineLyricsChange,
-                    onOnlineLyricSourceChange = onOnlineLyricSourceChange,
+                    onOpenLyricOrderDialog = onOpenLyricOrderDialog,
                 )
             }
 
@@ -1251,14 +1411,21 @@ internal fun PlayersSettingsCard(
 
 @Composable
 internal fun LyricsSettingsCard(
-    useGlass: Boolean,
-    shellBackdrop: Backdrop,
     onlineLyricsEnabled: Boolean,
-    onlineLyricSourceIndex: Int,
-    lyricSourceItems: List<String>,
+    sourceOrder: List<String>,
+    disabledSources: Set<String>,
     onOnlineLyricsChange: (Boolean) -> Unit,
-    onOnlineLyricSourceChange: (Int) -> Unit,
+    onOpenLyricOrderDialog: () -> Unit,
 ) {
+    val activeLabels = sourceOrder
+        .filter { it !in disabledSources }
+        .map { BandLyricSettings.LYRIC_SOURCE_SHORT_LABELS[it] ?: it }
+    val orderSummary = if (activeLabels.isEmpty()) {
+        stringResource(R.string.pref_online_source_disabled)
+    } else {
+        activeLabels.joinToString(" → ")
+    }
+
     SmallTitle(text = stringResource(R.string.section_lyrics))
     Card(
         modifier = Modifier
@@ -1273,24 +1440,12 @@ internal fun LyricsSettingsCard(
             summary = stringResource(R.string.pref_online_lyrics_summary),
         )
         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-        if (useGlass) {
-            GlassDropdownPreference(
-                onSelectedIndexChange = onOnlineLyricSourceChange,
-                items = lyricSourceItems,
-                selectedIndex = onlineLyricSourceIndex,
-                title = stringResource(R.string.pref_online_source),
-                backdrop = shellBackdrop,
-                enabled = onlineLyricsEnabled,
-            )
-        } else {
-            OverlayDropdownPreference(
-                items = lyricSourceItems,
-                selectedIndex = onlineLyricSourceIndex,
-                title = stringResource(R.string.pref_online_source),
-                enabled = onlineLyricsEnabled,
-                onSelectedIndexChange = onOnlineLyricSourceChange,
-            )
-        }
+        ArrowPreference(
+            title = stringResource(R.string.pref_online_source),
+            summary = orderSummary,
+            enabled = onlineLyricsEnabled,
+            onClick = onOpenLyricOrderDialog,
+        )
     }
 }
 

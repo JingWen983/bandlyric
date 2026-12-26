@@ -129,7 +129,8 @@ fun OnboardingFlow(
     onSendCoverChange: (Boolean) -> Unit,
     onUsePngChange: (Boolean) -> Unit,
     onOnlineLyricsChange: (Boolean) -> Unit,
-    onOnlineLyricSourceChange: (Int) -> Unit,
+    onLyricSourceOrderChange: (List<String>) -> Unit,
+    onDisabledLyricSourcesChange: (Set<String>) -> Unit,
     onListenAllPlayersChange: (Boolean) -> Unit,
     onAllowedPlayersChange: (Set<String>) -> Unit,
     onUseGlassChange: (Boolean) -> Unit,
@@ -142,6 +143,7 @@ fun OnboardingFlow(
     val useGlass = state.settings.useGlass
     val shellBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     var showWhitelistDialog by remember { mutableStateOf(false) }
+    var showLyricOrderDialog by remember { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(
         initialPage = 0,
@@ -268,7 +270,7 @@ fun OnboardingFlow(
                                 onSendCoverChange = onSendCoverChange,
                                 onUsePngChange = onUsePngChange,
                                 onOnlineLyricsChange = onOnlineLyricsChange,
-                                onOnlineLyricSourceChange = onOnlineLyricSourceChange,
+                                onOpenLyricOrderDialog = { showLyricOrderDialog = true },
                                 onListenAllPlayersChange = onListenAllPlayersChange,
                                 onOpenWhitelistDialog = { showWhitelistDialog = true },
                                 onUseGlassChange = onUseGlassChange,
@@ -321,6 +323,15 @@ fun OnboardingFlow(
             allowedPackages = state.settings.allowedPlayerPackages,
             onAllowedPlayersChange = onAllowedPlayersChange,
             onDismissRequest = { showWhitelistDialog = false },
+        )
+
+        LyricSourceOrderDialog(
+            show = showLyricOrderDialog,
+            sourceOrder = state.settings.onlineLyricSourceOrder,
+            disabledSources = state.settings.disabledLyricSources,
+            onOrderChange = onLyricSourceOrderChange,
+            onDisabledChange = onDisabledLyricSourcesChange,
+            onDismissRequest = { showLyricOrderDialog = false },
         )
     }
 }
@@ -573,7 +584,7 @@ private fun OnboardingPreferencesPage(
     onSendCoverChange: (Boolean) -> Unit,
     onUsePngChange: (Boolean) -> Unit,
     onOnlineLyricsChange: (Boolean) -> Unit,
-    onOnlineLyricSourceChange: (Int) -> Unit,
+    onOpenLyricOrderDialog: () -> Unit,
     onListenAllPlayersChange: (Boolean) -> Unit,
     onOpenWhitelistDialog: () -> Unit,
     onUseGlassChange: (Boolean) -> Unit,
@@ -587,12 +598,6 @@ private fun OnboardingPreferencesPage(
         stringResource(R.string.theme_light),
         stringResource(R.string.theme_dark),
         stringResource(R.string.theme_monet),
-    )
-    val lyricSourceItems = listOf(
-        stringResource(R.string.lyric_src_auto),
-        stringResource(R.string.lyric_src_netease),
-        stringResource(R.string.lyric_src_lrclib),
-        stringResource(R.string.lyric_src_lrcapi),
     )
 
     Scaffold(
@@ -640,13 +645,11 @@ private fun OnboardingPreferencesPage(
             }
             item(key = "onboard_lyrics") {
                 LyricsSettingsCard(
-                    useGlass = useGlass,
-                    shellBackdrop = shellBackdrop,
                     onlineLyricsEnabled = state.settings.onlineLyricsEnabled,
-                    onlineLyricSourceIndex = state.settings.onlineLyricSourceIndex,
-                    lyricSourceItems = lyricSourceItems,
+                    sourceOrder = state.settings.onlineLyricSourceOrder,
+                    disabledSources = state.settings.disabledLyricSources,
                     onOnlineLyricsChange = onOnlineLyricsChange,
-                    onOnlineLyricSourceChange = onOnlineLyricSourceChange,
+                    onOpenLyricOrderDialog = onOpenLyricOrderDialog,
                 )
             }
             item(key = "onboard_transfer") {

@@ -13,6 +13,8 @@ data class BandLyricSettings(
     val usePngCover: Boolean = false,
     val onlineLyricsEnabled: Boolean = true,
     val onlineLyricSourceIndex: Int = LYRIC_SOURCE_AUTO,
+    val onlineLyricSourceOrder: List<String> = DEFAULT_LYRIC_SOURCE_ORDER,
+    val disabledLyricSources: Set<String> = emptySet(),
     val listenAllPlayers: Boolean = true,
     val allowedPlayerPackages: Set<String> = DEFAULT_PLAYER_PACKAGES,
     val useGlass: Boolean = true,
@@ -31,6 +33,61 @@ data class BandLyricSettings(
         const val LYRIC_SOURCE_LRCLIB = 2
         const val LYRIC_SOURCE_LRCAPI = 3
         val VALID_LYRIC_SOURCE_RANGE = LYRIC_SOURCE_AUTO..LYRIC_SOURCE_LRCAPI
+
+        const val SRC_NETEASE = "netease"
+        const val SRC_QQ = "qq"
+        const val SRC_KUGOU = "kugou"
+        const val SRC_SODA = "soda"
+        const val SRC_LRCLIB = "lrclib"
+        const val SRC_LRCAPI = "lrcapi"
+
+        val DEFAULT_LYRIC_SOURCE_ORDER: List<String> = listOf(
+            SRC_NETEASE,
+            SRC_QQ,
+            SRC_KUGOU,
+            SRC_SODA,
+            SRC_LRCLIB,
+            SRC_LRCAPI,
+        )
+
+        val LYRIC_SOURCE_LABELS: Map<String, String> = mapOf(
+            SRC_NETEASE to "网易云音乐",
+            SRC_QQ to "QQ 音乐",
+            SRC_KUGOU to "酷狗音乐",
+            SRC_SODA to "汽水音乐",
+            SRC_LRCLIB to "LRCLIB",
+            SRC_LRCAPI to "LrcApi",
+        )
+
+        val LYRIC_SOURCE_SHORT_LABELS: Map<String, String> = mapOf(
+            SRC_NETEASE to "网易云",
+            SRC_QQ to "QQ",
+            SRC_KUGOU to "酷狗",
+            SRC_SODA to "汽水",
+            SRC_LRCLIB to "LRCLIB",
+            SRC_LRCAPI to "LrcApi",
+        )
+
+        val LYRIC_SOURCE_DESCS: Map<String, String> = mapOf(
+            SRC_NETEASE to "中文与日韩曲库全，支持翻译合并",
+            SRC_QQ to "国内曲库丰富，支持翻译合并",
+            SRC_KUGOU to "经典老歌与热歌覆盖广",
+            SRC_SODA to "流行新歌与热歌更新快",
+            SRC_LRCLIB to "开源国际歌词库，欧美/独立曲目强",
+            SRC_LRCAPI to "轻量聚合备用源",
+        )
+
+        fun normalizeSourceOrder(raw: List<String>): List<String> {
+            val valid = DEFAULT_LYRIC_SOURCE_ORDER.toSet()
+            val out = ArrayList<String>(DEFAULT_LYRIC_SOURCE_ORDER.size)
+            for (id in raw) {
+                if (id in valid && id !in out) out.add(id)
+            }
+            for (id in DEFAULT_LYRIC_SOURCE_ORDER) {
+                if (id !in out) out.add(id)
+            }
+            return out
+        }
 
         val KNOWN_PLAYERS: List<Pair<String, String>> = listOf(
             "com.netease.cloudmusic" to "网易云音乐",
@@ -53,6 +110,8 @@ object BandLyricPrefs {
     private const val KEY_USE_PNG_COVER = "use_png_cover"
     private const val KEY_ONLINE_LYRICS = "online_lyrics_enabled"
     private const val KEY_ONLINE_LYRIC_SOURCE = "online_lyric_source_index"
+    private const val KEY_ONLINE_LYRIC_SOURCE_ORDER = "online_lyric_source_order"
+    private const val KEY_DISABLED_LYRIC_SOURCES = "disabled_lyric_sources"
     private const val KEY_LISTEN_ALL_PLAYERS = "listen_all_players"
     private const val KEY_ALLOWED_PLAYERS = "allowed_player_packages"
     private const val KEY_USE_GLASS = "use_glass"
@@ -76,12 +135,32 @@ object BandLyricPrefs {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val rawMode = prefs.getInt(KEY_COLOR_MODE, BandLyricSettings.COLOR_MODE_SYSTEM)
         val rawSource = prefs.getInt(KEY_ONLINE_LYRIC_SOURCE, BandLyricSettings.LYRIC_SOURCE_AUTO)
+        val safeSource = rawSource.coerceIn(BandLyricSettings.VALID_LYRIC_SOURCE_RANGE)
+        val rawOrderStr = prefs.getString(KEY_ONLINE_LYRIC_SOURCE_ORDER, null)
+        val sourceOrder = if (!rawOrderStr.isNullOrBlank()) {
+            BandLyricSettings.normalizeSourceOrder(rawOrderStr.split(',').map { it.trim() })
+        } else {
+            // Migrate legacy single preferred source index into the new order list
+            when (safeSource) {
+                BandLyricSettings.LYRIC_SOURCE_LRCLIB ->
+                    BandLyricSettings.normalizeSourceOrder(listOf(BandLyricSettings.SRC_LRCLIB))
+                BandLyricSettings.LYRIC_SOURCE_LRCAPI ->
+                    BandLyricSettings.normalizeSourceOrder(listOf(BandLyricSettings.SRC_LRCAPI))
+                else -> BandLyricSettings.DEFAULT_LYRIC_SOURCE_ORDER
+            }
+        }
+        val disabledSources = prefs.getStringSet(KEY_DISABLED_LYRIC_SOURCES, null)
+            ?.filter { it in BandLyricSettings.DEFAULT_LYRIC_SOURCE_ORDER }
+            ?.toSet()
+            ?: emptySet()
         val savedAllowed = prefs.getStringSet(KEY_ALLOWED_PLAYERS, null)
         return BandLyricSettings(
             sendCover = prefs.getBoolean(KEY_SEND_COVER, true),
             usePngCover = prefs.getBoolean(KEY_USE_PNG_COVER, false),
             onlineLyricsEnabled = prefs.getBoolean(KEY_ONLINE_LYRICS, true),
-            onlineLyricSourceIndex = rawSource.coerceIn(BandLyricSettings.VALID_LYRIC_SOURCE_RANGE),
+            onlineLyricSourceIndex = safeSource,
+            onlineLyricSourceOrder = sourceOrder,
+            disabledLyricSources = disabledSources,
             listenAllPlayers = prefs.getBoolean(KEY_LISTEN_ALL_PLAYERS, true),
             allowedPlayerPackages = savedAllowed?.toSet() ?: BandLyricSettings.DEFAULT_PLAYER_PACKAGES,
             useGlass = prefs.getBoolean(KEY_USE_GLASS, true),
@@ -124,6 +203,20 @@ object BandLyricPrefs {
         val safe = index.coerceIn(BandLyricSettings.VALID_LYRIC_SOURCE_RANGE)
         update(context) { prefs ->
             prefs.edit().putInt(KEY_ONLINE_LYRIC_SOURCE, safe).apply()
+        }
+    }
+
+    fun setOnlineLyricSourceOrder(context: Context, order: List<String>) {
+        val normalized = BandLyricSettings.normalizeSourceOrder(order)
+        update(context) { prefs ->
+            prefs.edit().putString(KEY_ONLINE_LYRIC_SOURCE_ORDER, normalized.joinToString(",")).apply()
+        }
+    }
+
+    fun setDisabledLyricSources(context: Context, disabled: Set<String>) {
+        val filtered = disabled.filter { it in BandLyricSettings.DEFAULT_LYRIC_SOURCE_ORDER }.toSet()
+        update(context) { prefs ->
+            prefs.edit().putStringSet(KEY_DISABLED_LYRIC_SOURCES, filtered).apply()
         }
     }
 
