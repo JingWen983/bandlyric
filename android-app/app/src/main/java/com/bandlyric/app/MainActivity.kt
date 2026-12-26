@@ -72,6 +72,9 @@ class MainActivity : ComponentActivity() {
             var batteryOptimized by remember {
                 mutableStateOf(isIgnoringBatteryOptimizations(context))
             }
+            var miFitnessInstalled by remember {
+                mutableStateOf(isMiFitnessInstalled(context))
+            }
             val diagPlaceholder = stringResource(R.string.diag_placeholder)
             val diagBinding = stringResource(R.string.diag_binding)
             var diagnosticText by remember(diagPlaceholder, diagBinding) {
@@ -101,6 +104,7 @@ class MainActivity : ComponentActivity() {
                 val granted = isNotificationListenerEnabled(context) || MediaMonitorService.serviceConnected.value
                 permissionGranted = granted
                 batteryOptimized = isIgnoringBatteryOptimizations(context)
+                miFitnessInstalled = isMiFitnessInstalled(context)
                 if (granted && MediaMonitorService.instance == null) {
                     requestListenerRebind(context)
                 }
@@ -135,8 +139,17 @@ class MainActivity : ComponentActivity() {
             val msgResendRequested = stringResource(R.string.msg_resend_requested)
             val msgDiagRefreshed = stringResource(R.string.msg_diag_refreshed)
             val msgDiagCopied = stringResource(R.string.msg_diag_copied)
+            val msgOpenUrlFailed = stringResource(R.string.msg_open_url_failed)
             val msgRematchStarted = stringResource(R.string.msg_rematch_started)
             val msgRematchEmpty = stringResource(R.string.msg_rematch_empty)
+
+            fun openExternalUrl(url: String) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (_: Throwable) {
+                    showMessage(msgOpenUrlFailed)
+                }
+            }
 
             fun showMessage(text: String) {
                 scope.launch {
@@ -170,6 +183,7 @@ class MainActivity : ComponentActivity() {
                     state = BandLyricUiState(
                         permissionGranted = permissionGranted,
                         batteryOptimized = batteryOptimized,
+                        miFitnessInstalled = miFitnessInstalled,
                         serviceConnected = serviceConnected,
                         wearStatus = wearStatus,
                         snapshot = snapshot,
@@ -243,12 +257,22 @@ class MainActivity : ComponentActivity() {
                     onOnlineLyricSourceChange = { index ->
                         BandLyricPrefs.setOnlineLyricSourceIndex(context, index)
                     },
+                    onListenAllPlayersChange = { enabled ->
+                        BandLyricPrefs.setListenAllPlayers(context, enabled)
+                        MediaMonitorService.instance?.reselectActiveSession()
+                    },
+                    onAllowedPlayersChange = { pkgs ->
+                        BandLyricPrefs.setAllowedPlayerPackages(context, pkgs)
+                        MediaMonitorService.instance?.reselectActiveSession()
+                    },
                     onUseGlassChange = { enabled ->
                         BandLyricPrefs.setUseGlass(context, enabled)
                     },
                     onThemeModeChange = { index ->
                         BandLyricPrefs.setColorModeIndex(context, index)
                     },
+                    onOpenRepo = { openExternalUrl(GITHUB_REPO_URL) },
+                    onOpenIssues = { openExternalUrl(GITHUB_ISSUES_URL) },
                     onRefreshDiagnostic = {
                         diagnosticText = MediaMonitorService.instance?.buildDiagnosticReport() ?: diagPlaceholder
                         showMessage(msgDiagRefreshed)
@@ -302,6 +326,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun isMiFitnessInstalled(context: Context): Boolean {
+        val pm = context.packageManager
+        return listOf("com.xiaomi.wearable", "com.mi.health").any { pkg ->
+            try {
+                pm.getPackageInfo(pkg, 0)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
     private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
         return try {
             val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -336,5 +372,10 @@ class MainActivity : ComponentActivity() {
         } catch (_: Throwable) {
             // Ignore on restricted ROM states
         }
+    }
+
+    companion object {
+        private const val GITHUB_REPO_URL = "https://github.com/JingWen983/bandlyric"
+        private const val GITHUB_ISSUES_URL = "https://github.com/JingWen983/bandlyric/issues"
     }
 }

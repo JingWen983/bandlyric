@@ -84,18 +84,26 @@ class MediaMonitorService : NotificationListenerService() {
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
-            // Coalesce NetEase's rapid multi-step metadata updates (title -> lyric -> cover)
+            // Coalesce players' rapid multi-step metadata updates (title -> lyric -> cover)
             handler.removeCallbacks(pendingMetadataSync)
             handler.postDelayed(pendingMetadataSync, METADATA_DEBOUNCE_MS)
         }
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
+            // Re-check whether another player just started playing when this one pauses
+            val cur = activeController
+            if (cur != null && !isPlaying(state)) {
+                reselectActiveSession()
+            }
             syncPlaybackStateOnly()
         }
 
         override fun onSessionDestroyed() {
             detachController()
-            resetToIdle()
+            reselectActiveSession()
+            if (activeController == null) {
+                resetToIdle()
+            }
         }
     }
 
@@ -270,14 +278,15 @@ class MediaMonitorService : NotificationListenerService() {
             val stateLabel = if (snap.isPlaying) "播放中" else "已暂停"
             snap.title to "${snap.artist} · $stateLabel · $wearText"
         } else {
-            getString(R.string.fgs_title_idle) to "等待网易云音乐播放 · $wearText"
+            getString(R.string.fgs_title_idle) to "等待音乐播放 · $wearText"
         }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (sbn?.packageName == NETEASE_PACKAGE) {
-            val ctrl = activeController
-            val meta = ctrl?.metadata
+        val pkg = sbn?.packageName ?: return
+        val ctrl = activeController
+        if (ctrl != null && pkg == ctrl.packageName) {
+            val meta = ctrl.metadata
             if (isSendCoverEnabled() && lastSyncedCoverHash == 0 && meta != null) {
                 val bmp = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                     ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
@@ -401,14 +410,23 @@ class MediaMonitorService : NotificationListenerService() {
         }
     }
 
+    fun reselectActiveSession() {
+        val sm = sessionManager ?: (getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager)
+        val component = ComponentName(this, MediaMonitorService::class.java)
+        try {
+            pickController(sm?.getActiveSessions(component))
+        } catch (_: Throwable) {
+        }
+    }
+
     fun buildDiagnosticReport(): String {
         val sb = StringBuilder()
         val ctrl = activeController
         if (ctrl == null) {
-            sb.appendLine("Active controller: null (未检测到网易云 MediaSession)")
+            sb.appendLine("Active controller: null (未检测到正在活跃的媒体会话)")
             return sb.toString()
         }
-        sb.appendLine("Package: ${ctrl.packageName}")
+        sb.appendLine("Package: ${ctrl.packageName} (${resolveAppName(ctrl.packageName)})")
 
         val state = ctrl.playbackState
         if (state == null) {
@@ -440,7 +458,7 @@ class MediaMonitorService : NotificationListenerService() {
             sb.appendLine("lyricInfo len: $lyricLen")
         }
 
-        val sbn = findNetEaseNotification()
+        val sbn = findActivePlayerNotification()
         if (sbn == null) {
             sb.appendLine("Notification: null")
         } else {
@@ -463,16 +481,52 @@ class MediaMonitorService : NotificationListenerService() {
     }
 
     private fun pickController(controllers: List<MediaController>?) {
-        val netease = controllers?.firstOrNull { it.packageName == NETEASE_PACKAGE }
-        if (netease?.sessionToken == activeController?.sessionToken) {
+        val settings = BandLyricPrefs.read(this)
+        val allowed = if (settings.listenAllPlayers || settings.allowedPlayerPackages.isEmpty()) {
+            null
+        } else {
+            settings.allowedPlayerPackages
+        }
+        val candidates = controllers.orEmpty().filter { ctrl ->
+            ctrl.packageName != packageName && (allowed == null || allowed.contains(ctrl.packageName))
+        }
+        if (candidates.isEmpty()) {
+            if (activeController != null) {
+                detachController()
+                resetToIdle()
+            }
+            return
+        }
+
+        val current = activeController
+        val currentInCandidates = current?.let { cur ->
+            candidates.firstOrNull { it.sessionToken == cur.sessionToken }
+        }
+        // Keep the currently playing session so paused background players cannot hijack it
+        val chosen = when {
+            currentInCandidates != null && isPlaying(currentInCandidates.playbackState) -> currentInCandidates
+            else -> candidates.firstOrNull { isPlaying(it.playbackState) }
+                ?: currentInCandidates
+                ?: candidates.first()
+        }
+
+        if (chosen.sessionToken == activeController?.sessionToken) {
             return
         }
         detachController()
-        if (netease != null) {
-            activeController = netease
-            netease.registerCallback(controllerCallback, handler)
-            Log.i(TAG, "Attached to NetEase Cloud Music session")
-            syncAll(forceFull = true)
+        activeController = chosen
+        chosen.registerCallback(controllerCallback, handler)
+        Log.i(TAG, "Attached to player session: ${chosen.packageName} (${resolveAppName(chosen.packageName)})")
+        syncAll(forceFull = true)
+    }
+
+    private fun resolveAppName(pkg: String): String {
+        if (pkg.isBlank()) return ""
+        return try {
+            val ai = packageManager.getApplicationInfo(pkg, 0)
+            packageManager.getApplicationLabel(ai).toString()
+        } catch (_: Throwable) {
+            pkg
         }
     }
 
@@ -497,9 +551,11 @@ class MediaMonitorService : NotificationListenerService() {
         fetchingOnlineSongId = null
         val idle = NowPlayingSnapshot(
             songId = "",
-            title = "等待播放",
-            artist = "打开网易云音乐",
+            title = "等待音乐播放",
+            artist = "打开音乐播放器",
             album = "",
+            playerName = "",
+            playerPackage = "",
             durationMs = 0L,
             positionMs = 0L,
             isPlaying = false,
@@ -638,11 +694,14 @@ class MediaMonitorService : NotificationListenerService() {
         }
 
         val activeLineText = findActiveLyricLine(resolvedLines, positionMs)
+        val playerPkg = ctrl.packageName.orEmpty()
         val snapshot = NowPlayingSnapshot(
             songId = songId,
             title = title,
             artist = artist,
             album = album,
+            playerName = resolveAppName(playerPkg),
+            playerPackage = playerPkg,
             durationMs = durationMs,
             positionMs = positionMs,
             isPlaying = playing,
@@ -906,7 +965,7 @@ class MediaMonitorService : NotificationListenerService() {
         }
 
         wearBridge.sendRawJson(
-            ProtocolEncoder.likeResult(songId, false, lastSnapshot?.isLiked ?: false, "未找到收藏按钮")
+            ProtocolEncoder.likeResult(songId, false, lastSnapshot?.isLiked ?: false, "当前播放器不支持收藏")
         )
     }
 
@@ -948,16 +1007,17 @@ class MediaMonitorService : NotificationListenerService() {
             }
     }
 
-    private fun findNetEaseNotification(): StatusBarNotification? {
+    private fun findActivePlayerNotification(): StatusBarNotification? {
+        val pkg = activeController?.packageName ?: return null
         return try {
-            activeNotifications?.firstOrNull { it.packageName == NETEASE_PACKAGE }
+            activeNotifications?.firstOrNull { it.packageName == pkg }
         } catch (_: Throwable) {
             null
         }
     }
 
     private fun findLikeNotificationAction(): Notification.Action? {
-        val sbn = findNetEaseNotification() ?: return null
+        val sbn = findActivePlayerNotification() ?: return null
         return sbn.notification.actions?.firstOrNull { action ->
             val title = action.title?.toString()?.lowercase().orEmpty()
             LIKE_KEYWORDS.any { title.contains(it) }
@@ -989,7 +1049,6 @@ class MediaMonitorService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "BandLyricService"
-        private const val NETEASE_PACKAGE = "com.netease.cloudmusic"
         private const val NETEASE_STAR_ACTION = "com.netease.cloudmusic.STAR"
         private const val UCAR_COLLECT_ACTION = "ucar.media.action.COLLECT"
         private const val KEY_LYRIC_INFO = "lyricInfo"

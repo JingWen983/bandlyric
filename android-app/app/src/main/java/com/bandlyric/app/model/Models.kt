@@ -19,6 +19,8 @@ data class NowPlayingSnapshot(
     val title: String,
     val artist: String,
     val album: String,
+    val playerName: String = "",
+    val playerPackage: String = "",
     val durationMs: Long,
     val positionMs: Long,
     val isPlaying: Boolean,

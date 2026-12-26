@@ -10,12 +10,49 @@
     <string name="status_connecting">正在连接小米手环 9 Pro…</string>
     <string name="status_waiting_bind">已授权，等待监听服务绑定…</string>
     <string name="status_need_perm">未开启通知使用权，点击前往授权</string>
+    <string name="status_no_mifit">未安装小米运动健康</string>
+    <string name="status_no_band">未发现已连接手环</string>
+    <string name="status_no_rpk">未安装手环端 RPK（请在 AstroBox 安装）</string>
+    <string name="status_sig_mismatch">签名不一致（请使用官方原包且勿重签名）</string>
+
+    <string name="guide_title">快速开始</string>
+    <string name="guide_subtitle">完成以下必要步骤后此卡片将自动隐藏</string>
+    <string name="guide_perm_title">1. 开启通知使用权</string>
+    <string name="guide_perm_done">已授权，可读取音乐媒体会话</string>
+    <string name="guide_perm_todo">点击前往授权；HyperOS 若已开启仍未绑定，请开关一次重绑</string>
+    <string name="guide_band_title">2. 连接小米手环 9 Pro</string>
+    <string name="guide_band_done">已连接到手环端 BandLyric</string>
+    <string name="guide_band_no_mifit">未检测到「小米运动健康」，请先安装并连接手环</string>
+    <string name="guide_band_todo">先在 AstroBox 安装同版本 .rpk，再点此连接并在弹窗中允许授权</string>
+    <string name="guide_battery_title">3. 开启后台保活（忽略电池优化）</string>
+    <string name="guide_battery_done">已允许后台无限制运行</string>
+    <string name="guide_battery_todo">点击允许忽略电池优化；建议在多任务加锁并开启自启动</string>
+    <string name="guide_lyric_title">4. 歌词源说明</string>
+    <string name="guide_lyric_summary">无需 Root / LSPosed 也可自动在线匹配；已安装 LyricInfo 时自动优先使用</string>
 
     <string name="section_connection">连接与权限</string>
+    <string name="section_players">播放器监听</string>
     <string name="section_lyrics">歌词获取</string>
     <string name="section_now_playing">当前播放</string>
     <string name="section_transfer">传输与外观</string>
     <string name="section_diagnostics">诊断信息</string>
+    <string name="section_about">关于</string>
+
+    <string name="pref_listen_all">监听全部播放器</string>
+    <string name="pref_listen_all_summary">自动跟随当前正在播放的音乐应用</string>
+    <string name="pref_whitelist">允许的播放器白名单</string>
+    <string name="pref_whitelist_fmt">已选 %1$d 个常用播放器，点击调整</string>
+    <string name="pref_whitelist_all_hint">关闭「监听全部播放器」后可按白名单筛选</string>
+    <string name="dialog_whitelist_title">选择监听的播放器</string>
+    <string name="dialog_done">完成</string>
+
+    <string name="about_version_title">BandLyric</string>
+    <string name="about_version_fmt">版本 %1$s · MIT 开源协议</string>
+    <string name="about_repo_title">GitHub 仓库与发行版</string>
+    <string name="about_repo_summary">github.com/JingWen983/bandlyric（下载配对 APK 与源码）</string>
+    <string name="about_feedback_title">问题反馈与建议</string>
+    <string name="about_feedback_summary">遇到异常时可复制上方诊断信息并提交 Issue</string>
+    <string name="msg_open_url_failed">无法打开浏览器，请手动访问 GitHub 仓库</string>
 
     <string name="btn_rematch_lyric">重新匹配在线歌词</string>
     <string name="btn_rematch_lyric_loading">正在匹配在线歌词…</string>
@@ -34,7 +71,7 @@
     <string name="msg_rematch_empty">未找到匹配的在线歌词</string>
 
     <string name="perm_title">通知使用权</string>
-    <string name="perm_granted">已开启，可监听网易云音乐媒体会话</string>
+    <string name="perm_granted">已开启，可监听音乐播放器媒体会话</string>
     <string name="perm_missing">未开启，点击前往系统设置授权</string>
     <string name="perm_open_failed">无法打开系统通知使用权设置</string>
 
@@ -53,14 +90,14 @@
     <string name="wear_btn_resend">重发当前歌曲</string>
     <string name="wear_node_none">无</string>
 
-    <string name="song_waiting">等待网易云音乐播放</string>
-    <string name="song_waiting_summary">播放后将自动同步封面、歌词与氛围背景色</string>
+    <string name="song_waiting">等待音乐播放</string>
+    <string name="song_waiting_summary">打开任意音乐播放器后自动同步封面、歌词与氛围背景色</string>
     <string name="song_playing">播放中</string>
     <string name="song_paused">已暂停</string>
 
     <string name="lyric_title_ok">LyricInfo · 已读取 %1$d 行</string>
-    <string name="lyric_title_empty">LyricInfo · 未检测到歌词</string>
-    <string name="lyric_hint_empty">请确认 LSPosed 已启用 limczhh/LyricInfo 并勾选网易云音乐作用域</string>
+    <string name="lyric_title_empty">未检测到歌词</string>
+    <string name="lyric_hint_empty">可在设置中开启在线歌词补全，或启用 LyricInfo 获取更精准歌词</string>
 
     <string name="cd_prev">上一首</string>
     <string name="cd_play">播放</string>

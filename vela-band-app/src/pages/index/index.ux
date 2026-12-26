@@ -523,7 +523,7 @@ export default {
     connected: false,
     songId: '',
     title: '等待播放',
-    artist: '打开网易云音乐',
+    artist: '打开音乐播放器',
     durationMs: 0,
     positionMs: 0,
     anchorTs: 0,
@@ -1491,6 +1491,10 @@ export default {
   onToggleLike() {
     if (this.isTransitioning) return
     this.haptic()
+    if (!this.canLike && this.songId) {
+      this.showToast('当前播放器不支持收藏')
+      return
+    }
     this.flashPress('likeBtnPressed', 160)
     likeParity = !likeParity
     this.pulseIcon('likeIconAnim', likeParity, 'heart-icon-pop-a', 'heart-icon-pop-b', 260)

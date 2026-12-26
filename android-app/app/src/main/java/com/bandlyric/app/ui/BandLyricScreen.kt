@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -94,7 +96,9 @@ import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.XiaomiSmartBand
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
@@ -112,6 +116,7 @@ private enum class AppDestination {
 data class BandLyricUiState(
     val permissionGranted: Boolean,
     val batteryOptimized: Boolean,
+    val miFitnessInstalled: Boolean,
     val serviceConnected: Boolean,
     val wearStatus: WearStatus,
     val snapshot: NowPlayingSnapshot?,
@@ -134,8 +139,12 @@ fun BandLyricScreen(
     onUsePngChange: (Boolean) -> Unit,
     onOnlineLyricsChange: (Boolean) -> Unit,
     onOnlineLyricSourceChange: (Int) -> Unit,
+    onListenAllPlayersChange: (Boolean) -> Unit,
+    onAllowedPlayersChange: (Set<String>) -> Unit,
     onUseGlassChange: (Boolean) -> Unit,
     onThemeModeChange: (Int) -> Unit,
+    onOpenRepo: () -> Unit,
+    onOpenIssues: () -> Unit,
     onRefreshDiagnostic: () -> Unit,
     onCopyDiagnostic: () -> Unit,
 ) {
@@ -144,6 +153,7 @@ fun BandLyricScreen(
     val scope = rememberCoroutineScope()
     val useGlass = state.settings.useGlass
     val shellBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+    var showWhitelistDialog by remember { mutableStateOf(false) }
 
     // Selection coordinator prevents indicator bounce on bottom-bar clicks vs swipes
     var selectedIndex by remember { mutableIntStateOf(0) }
@@ -274,6 +284,9 @@ fun BandLyricScreen(
                                 selectDestination(1)
                             }
                         },
+                        onOpenPermissionSettings = onOpenPermissionSettings,
+                        onOpenBatterySettings = onOpenBatterySettings,
+                        onConnectBand = onConnectBand,
                         onMediaAction = onMediaAction,
                         onRematchOnlineLyrics = onRematchOnlineLyrics,
                     )
@@ -291,11 +304,49 @@ fun BandLyricScreen(
                         onUsePngChange = onUsePngChange,
                         onOnlineLyricsChange = onOnlineLyricsChange,
                         onOnlineLyricSourceChange = onOnlineLyricSourceChange,
+                        onListenAllPlayersChange = onListenAllPlayersChange,
+                        onOpenWhitelistDialog = { showWhitelistDialog = true },
                         onUseGlassChange = onUseGlassChange,
                         onThemeModeChange = onThemeModeChange,
+                        onOpenRepo = onOpenRepo,
+                        onOpenIssues = onOpenIssues,
                         onRefreshDiagnostic = onRefreshDiagnostic,
                         onCopyDiagnostic = onCopyDiagnostic,
                     )
+                }
+            }
+        }
+
+        // Keep OverlayDialog composed at root Scaffold level for smooth enter/exit transitions
+        OverlayDialog(
+            show = showWhitelistDialog,
+            title = stringResource(R.string.dialog_whitelist_title),
+            onDismissRequest = { showWhitelistDialog = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                val currentSet = state.settings.allowedPlayerPackages
+                BandLyricSettings.KNOWN_PLAYERS.forEach { (pkg, label) ->
+                    CheckboxPreference(
+                        title = label,
+                        summary = pkg,
+                        checked = currentSet.contains(pkg),
+                        onCheckedChange = { checked ->
+                            val updated = if (checked) currentSet + pkg else currentSet - pkg
+                            onAllowedPlayersChange(updated)
+                        },
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = { showWhitelistDialog = false },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) {
+                    Text(text = stringResource(R.string.dialog_done))
                 }
             }
         }
@@ -308,6 +359,9 @@ private fun HomePlaybackPage(
     useGlass: Boolean,
     bottomBarPadding: androidx.compose.ui.unit.Dp,
     onStatusClick: () -> Unit,
+    onOpenPermissionSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onConnectBand: () -> Unit,
     onMediaAction: (String) -> Unit,
     onRematchOnlineLyrics: () -> Unit,
 ) {
@@ -349,13 +403,19 @@ private fun HomePlaybackPage(
     }
     val statusText = when {
         !state.permissionGranted -> stringResource(R.string.status_need_perm)
+        !state.miFitnessInstalled -> stringResource(R.string.status_no_mifit)
         !state.serviceConnected -> stringResource(R.string.status_waiting_bind)
         state.wearStatus.ready -> stringResource(
             R.string.status_connected_fmt,
             stringResource(R.string.wear_title_prefix),
         )
+        state.wearStatus.state.contains("未安装手环端") -> stringResource(R.string.status_no_rpk)
+        state.wearStatus.state.contains("签名不一致") -> stringResource(R.string.status_sig_mismatch)
+        state.wearStatus.state.contains("未发现") -> stringResource(R.string.status_no_band)
         else -> stringResource(R.string.status_connecting)
     }
+
+    val needsSetup = !state.permissionGranted || !state.wearStatus.ready || !state.batteryOptimized
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -421,6 +481,89 @@ private fun HomePlaybackPage(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            // 1.5 Onboarding checklist card (auto-hidden once all required steps are complete)
+            if (needsSetup) {
+                item(key = "home_onboarding_card") {
+                    SmallTitle(text = stringResource(R.string.guide_title))
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 14.dp),
+                    ) {
+                        ArrowPreference(
+                            title = stringResource(R.string.guide_perm_title),
+                            summary = stringResource(
+                                if (state.permissionGranted) R.string.guide_perm_done else R.string.guide_perm_todo,
+                            ),
+                            startAction = {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 12.dp)
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (state.permissionGranted) Color(0xFF34C759) else MiuixTheme.colorScheme.error,
+                                        ),
+                                )
+                            },
+                            onClick = onOpenPermissionSettings,
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        ArrowPreference(
+                            title = stringResource(R.string.guide_band_title),
+                            summary = stringResource(
+                                when {
+                                    state.wearStatus.ready -> R.string.guide_band_done
+                                    !state.miFitnessInstalled -> R.string.guide_band_no_mifit
+                                    else -> R.string.guide_band_todo
+                                },
+                            ),
+                            startAction = {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 12.dp)
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                state.wearStatus.ready -> Color(0xFF34C759)
+                                                !state.miFitnessInstalled -> MiuixTheme.colorScheme.error
+                                                else -> Color(0xFFFF9F0A)
+                                            },
+                                        ),
+                                )
+                            },
+                            onClick = onConnectBand,
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        ArrowPreference(
+                            title = stringResource(R.string.guide_battery_title),
+                            summary = stringResource(
+                                if (state.batteryOptimized) R.string.guide_battery_done else R.string.guide_battery_todo,
+                            ),
+                            startAction = {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 12.dp)
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (state.batteryOptimized) Color(0xFF34C759) else Color(0xFFFF9F0A),
+                                        ),
+                                )
+                            },
+                            onClick = onOpenBatterySettings,
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        BasicComponent(
+                            title = stringResource(R.string.guide_lyric_title),
+                            summary = stringResource(R.string.guide_lyric_summary),
                         )
                     }
                 }
@@ -510,11 +653,22 @@ private fun HomePlaybackPage(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (hasSession) {
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                    val playerLabel = snap?.playerName.orEmpty().ifBlank { snap?.playerPackage.orEmpty() }
+                                    if (playerLabel.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = playerLabel,
+                                            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                                            color = MiuixTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = sourceLabel,
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.primary,
+                                        style = MiuixTheme.textStyles.footnote2,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -709,8 +863,12 @@ private fun SettingsPage(
     onUsePngChange: (Boolean) -> Unit,
     onOnlineLyricsChange: (Boolean) -> Unit,
     onOnlineLyricSourceChange: (Int) -> Unit,
+    onListenAllPlayersChange: (Boolean) -> Unit,
+    onOpenWhitelistDialog: () -> Unit,
     onUseGlassChange: (Boolean) -> Unit,
     onThemeModeChange: (Int) -> Unit,
+    onOpenRepo: () -> Unit,
+    onOpenIssues: () -> Unit,
     onRefreshDiagnostic: () -> Unit,
     onCopyDiagnostic: () -> Unit,
 ) {
@@ -890,6 +1048,37 @@ private fun SettingsPage(
                 }
             }
 
+            // 1.5 播放器监听
+            item(key = "section_players") {
+                SmallTitle(text = stringResource(R.string.section_players))
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 12.dp),
+                ) {
+                    SwitchPreference(
+                        checked = state.settings.listenAllPlayers,
+                        onCheckedChange = onListenAllPlayersChange,
+                        title = stringResource(R.string.pref_listen_all),
+                        summary = stringResource(R.string.pref_listen_all_summary),
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+                    ArrowPreference(
+                        title = stringResource(R.string.pref_whitelist),
+                        summary = if (state.settings.listenAllPlayers) {
+                            stringResource(R.string.pref_whitelist_all_hint)
+                        } else {
+                            stringResource(R.string.pref_whitelist_fmt, state.settings.allowedPlayerPackages.size)
+                        },
+                        enabled = !state.settings.listenAllPlayers,
+                        onClick = onOpenWhitelistDialog,
+                    )
+                }
+            }
+
             // 2. 歌词获取
             item(key = "section_lyrics") {
                 SmallTitle(text = stringResource(R.string.section_lyrics))
@@ -1046,6 +1235,38 @@ private fun SettingsPage(
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                         )
                     }
+                }
+            }
+
+            // 5. 关于
+            item(key = "section_about") {
+                SmallTitle(text = stringResource(R.string.section_about))
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 12.dp),
+                ) {
+                    BasicComponent(
+                        title = stringResource(R.string.about_version_title),
+                        summary = stringResource(R.string.about_version_fmt, "1.0.0"),
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+                    ArrowPreference(
+                        title = stringResource(R.string.about_repo_title),
+                        summary = stringResource(R.string.about_repo_summary),
+                        onClick = onOpenRepo,
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+                    ArrowPreference(
+                        title = stringResource(R.string.about_feedback_title),
+                        summary = stringResource(R.string.about_feedback_summary),
+                        onClick = onOpenIssues,
+                    )
                 }
             }
         }

@@ -230,13 +230,23 @@ class XiaomiInterconnectBridge : InterconnectBridge {
         lastError = ""
         emitStatus()
 
+        if (!isMiFitnessInstalled(ctx)) {
+            ready = false
+            connecting = false
+            stateText = "未安装小米运动健康"
+            lastError = "请先安装「小米运动健康」并连接小米手环 9 Pro"
+            emitStatus()
+            return
+        }
+
         try {
             nApi.connectedNodes
                 .addOnSuccessListener { nodes ->
                     if (nodes.isNullOrEmpty()) {
                         ready = false
                         connecting = false
-                        stateText = "未发现手环（请先在小米运动健康中连接）"
+                        stateText = "未发现已连接手环"
+                        lastError = "请确认小米手环 9 Pro 已在「小米运动健康」中保持连接"
                         emitStatus()
                         return@addOnSuccessListener
                     }
@@ -251,7 +261,14 @@ class XiaomiInterconnectBridge : InterconnectBridge {
                     authorize(id, launchApp)
                 }
                 .addOnFailureListener { error ->
-                    failConnect("connectedNodes 失败: ${shortError(error)}")
+                    val detail = shortError(error)
+                    if (isSignatureError(error)) {
+                        failSignature("connectedNodes", error)
+                    } else if (isWearAppMissingError(error)) {
+                        failWearAppMissing("connectedNodes", error)
+                    } else {
+                        failConnect("connectedNodes 失败: $detail")
+                    }
                 }
         } catch (t: Throwable) {
             failConnect("查找节点异常: ${shortError(t)}")
@@ -323,6 +340,14 @@ class XiaomiInterconnectBridge : InterconnectBridge {
                     reRegisterListener(id)
                 }
                 .addOnFailureListener { error ->
+                    if (isSignatureError(error)) {
+                        failSignature("launchWearApp", error)
+                        return@addOnFailureListener
+                    }
+                    if (isWearAppMissingError(error)) {
+                        failWearAppMissing("launchWearApp", error)
+                        return@addOnFailureListener
+                    }
                     lastError = "拉起手环端失败: ${shortError(error)}"
                     Log.w(TAG, lastError)
                     emitStatus()
@@ -401,6 +426,9 @@ class XiaomiInterconnectBridge : InterconnectBridge {
                     } else if (isSignatureError(error)) {
                         listenerState = "签名校验失败"
                         failSignature("addListener", error)
+                    } else if (isWearAppMissingError(error)) {
+                        listenerState = "未安装手环端"
+                        failWearAppMissing("addListener", error)
                     } else {
                         listenerState = "注册失败"
                         failConnect("addListener 失败: ${shortError(error)}")
@@ -436,10 +464,49 @@ class XiaomiInterconnectBridge : InterconnectBridge {
     private fun failSignature(where: String, error: Throwable) {
         ready = false
         connecting = false
-        stateText = "签名不一致（APK 与 RPK 需同一证书）"
-        lastError = "[$where] ${shortError(error)}"
+        stateText = "签名不一致（请使用官方原包且勿重签名）"
+        lastError = "[$where] APK 与手环端 RPK 必须为同一固定签名原包：${shortError(error)}"
         Log.e(TAG, "$stateText $lastError", error)
         emitStatus()
+    }
+
+    private fun failWearAppMissing(where: String, error: Throwable) {
+        ready = false
+        connecting = false
+        stateText = "未安装手环端 RPK"
+        lastError = "[$where] 请先通过 AstroBox 安装同版本 BandLyric 手环端（com.bandlyric.app）：${shortError(error)}"
+        Log.w(TAG, "$stateText $lastError")
+        emitStatus()
+    }
+
+    private fun isMiFitnessInstalled(context: Context): Boolean {
+        val pm = context.packageManager
+        return listOf("com.xiaomi.wearable", "com.mi.health").any { pkg ->
+            try {
+                pm.getPackageInfo(pkg, 0)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
+    private fun isWearAppMissingError(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        repeat(8) {
+            val c = cur ?: return false
+            val msg = c.message.orEmpty().lowercase()
+            if (msg.contains("1001") ||
+                msg.contains("app not installed") ||
+                msg.contains("not install") ||
+                msg.contains("package not found") ||
+                msg.contains("未安装")
+            ) {
+                return true
+            }
+            cur = c.cause
+        }
+        return false
     }
 
     private fun scheduleReconnect() {
@@ -532,6 +599,10 @@ class XiaomiInterconnectBridge : InterconnectBridge {
                     .addOnFailureListener { error ->
                         if (isSignatureError(error)) {
                             failSignature("sendMessage", error)
+                            sendQueue.clear()
+                            sigFail.set(true)
+                        } else if (isWearAppMissingError(error)) {
+                            failWearAppMissing("sendMessage", error)
                             sendQueue.clear()
                             sigFail.set(true)
                         } else {
