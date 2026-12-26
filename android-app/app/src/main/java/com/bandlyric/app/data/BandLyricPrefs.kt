@@ -16,7 +16,8 @@ data class BandLyricSettings(
     val listenAllPlayers: Boolean = true,
     val allowedPlayerPackages: Set<String> = DEFAULT_PLAYER_PACKAGES,
     val useGlass: Boolean = true,
-    val colorModeIndex: Int = COLOR_MODE_SYSTEM
+    val colorModeIndex: Int = COLOR_MODE_SYSTEM,
+    val onboardingCompleted: Boolean = false
 ) {
     companion object {
         const val COLOR_MODE_SYSTEM = 0
@@ -56,6 +57,7 @@ object BandLyricPrefs {
     private const val KEY_ALLOWED_PLAYERS = "allowed_player_packages"
     private const val KEY_USE_GLASS = "use_glass"
     private const val KEY_COLOR_MODE = "color_mode_index"
+    private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
 
     @Volatile
     private var stateFlow: MutableStateFlow<BandLyricSettings>? = null
@@ -83,7 +85,8 @@ object BandLyricPrefs {
             listenAllPlayers = prefs.getBoolean(KEY_LISTEN_ALL_PLAYERS, true),
             allowedPlayerPackages = savedAllowed?.toSet() ?: BandLyricSettings.DEFAULT_PLAYER_PACKAGES,
             useGlass = prefs.getBoolean(KEY_USE_GLASS, true),
-            colorModeIndex = rawMode.coerceIn(BandLyricSettings.VALID_COLOR_MODE_RANGE)
+            colorModeIndex = rawMode.coerceIn(BandLyricSettings.VALID_COLOR_MODE_RANGE),
+            onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
         )
     }
 
@@ -134,6 +137,12 @@ object BandLyricPrefs {
         val safe = index.coerceIn(BandLyricSettings.VALID_COLOR_MODE_RANGE)
         update(context) { prefs ->
             prefs.edit().putInt(KEY_COLOR_MODE, safe).apply()
+        }
+    }
+
+    fun setOnboardingCompleted(context: Context, completed: Boolean) {
+        update(context) { prefs ->
+            prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, completed).apply()
         }
     }
 

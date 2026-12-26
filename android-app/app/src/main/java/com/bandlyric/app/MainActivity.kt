@@ -22,6 +22,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.core.content.ContextCompat
@@ -41,6 +42,7 @@ import com.bandlyric.app.data.BandLyricSettings
 import com.bandlyric.app.service.MediaMonitorService
 import com.bandlyric.app.ui.BandLyricScreen
 import com.bandlyric.app.ui.BandLyricUiState
+import com.bandlyric.app.ui.OnboardingFlow
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -183,112 +185,171 @@ class MainActivity : ComponentActivity() {
                     enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
                 }
 
-                BandLyricScreen(
-                    state = BandLyricUiState(
-                        permissionGranted = permissionGranted,
-                        batteryOptimized = batteryOptimized,
-                        miFitnessInstalled = miFitnessInstalled,
-                        serviceConnected = listenerBound,
-                        wearStatus = wearStatus,
-                        snapshot = snapshot,
-                        coverPreview = coverPreview,
-                        settings = settings,
-                        diagnosticText = diagnosticText,
-                    ),
-                    snackbarHostState = snackbarHostState,
-                    onOpenPermissionSettings = {
-                        try {
-                            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                        } catch (_: Throwable) {
-                            showMessage(msgPermOpenFailed)
-                        }
-                    },
-                    onOpenBatterySettings = {
-                        openBatteryOptimizationSettings(context) {
-                            showMessage(msgBatteryOpenFailed)
-                        }
-                    },
-                    onConnectBand = {
-                        val svc = MediaMonitorService.instance
-                        if (svc != null) {
-                            svc.connectBand(launchApp = true)
-                            showMessage(msgConnectRequested)
-                        } else {
-                            handleMissingService()
-                        }
-                    },
-                    onResendSong = {
-                        val svc = MediaMonitorService.instance
-                        if (svc != null) {
-                            svc.resendCurrentSong()
-                            showMessage(msgResendRequested)
-                        } else {
-                            handleMissingService()
-                        }
-                    },
-                    onMediaAction = { action ->
-                        val svc = MediaMonitorService.instance
-                        if (svc != null) {
-                            svc.handleRemoteCommand(action)
-                        } else {
-                            handleMissingService()
-                        }
-                    },
-                    onRematchOnlineLyrics = {
-                        val svc = MediaMonitorService.instance
-                        if (svc != null) {
-                            showMessage(msgRematchStarted)
-                            svc.rematchOnlineLyrics { source, count ->
-                                if (!source.isNullOrBlank() && count > 0) {
-                                    showMessage(getString(R.string.msg_rematch_ok, source, count))
-                                } else {
-                                    showMessage(msgRematchEmpty)
-                                }
-                            }
-                        } else {
-                            handleMissingService()
-                        }
-                    },
-                    onSendCoverChange = { enabled ->
-                        BandLyricPrefs.setSendCover(context, enabled)
-                    },
-                    onUsePngChange = { enabled ->
-                        BandLyricPrefs.setUsePngCover(context, enabled)
-                    },
-                    onOnlineLyricsChange = { enabled ->
-                        BandLyricPrefs.setOnlineLyricsEnabled(context, enabled)
-                    },
-                    onOnlineLyricSourceChange = { index ->
-                        BandLyricPrefs.setOnlineLyricSourceIndex(context, index)
-                    },
-                    onListenAllPlayersChange = { enabled ->
-                        BandLyricPrefs.setListenAllPlayers(context, enabled)
-                        MediaMonitorService.instance?.reselectActiveSession()
-                    },
-                    onAllowedPlayersChange = { pkgs ->
-                        BandLyricPrefs.setAllowedPlayerPackages(context, pkgs)
-                        MediaMonitorService.instance?.reselectActiveSession()
-                    },
-                    onUseGlassChange = { enabled ->
-                        BandLyricPrefs.setUseGlass(context, enabled)
-                    },
-                    onThemeModeChange = { index ->
-                        BandLyricPrefs.setColorModeIndex(context, index)
-                    },
-                    onOpenRepo = { openExternalUrl(GITHUB_REPO_URL) },
-                    onOpenIssues = { openExternalUrl(GITHUB_ISSUES_URL) },
-                    onRefreshDiagnostic = {
-                        diagnosticText = MediaMonitorService.instance?.buildDiagnosticReport() ?: diagPlaceholder
-                        showMessage(msgDiagRefreshed)
-                    },
-                    onCopyDiagnostic = {
-                        val report = MediaMonitorService.instance?.buildDiagnosticReport() ?: diagnosticText
-                        diagnosticText = report
-                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("BandLyricDiag", report))
-                        showMessage(msgDiagCopied)
-                    },
+                val appVersion = remember(context) {
+                    try {
+                        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.1.0"
+                    } catch (_: Throwable) {
+                        "1.1.0"
+                    }
+                }
+                val uiState = BandLyricUiState(
+                    permissionGranted = permissionGranted,
+                    batteryOptimized = batteryOptimized,
+                    miFitnessInstalled = miFitnessInstalled,
+                    serviceConnected = listenerBound,
+                    wearStatus = wearStatus,
+                    snapshot = snapshot,
+                    coverPreview = coverPreview,
+                    settings = settings,
+                    diagnosticText = diagnosticText,
                 )
+                val openPermSettings = {
+                    try {
+                        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    } catch (_: Throwable) {
+                        showMessage(msgPermOpenFailed)
+                    }
+                }
+                val openBattSettings = {
+                    openBatteryOptimizationSettings(context) {
+                        showMessage(msgBatteryOpenFailed)
+                    }
+                }
+                val connectBandAction = {
+                    val svc = MediaMonitorService.instance
+                    if (svc != null) {
+                        svc.connectBand(launchApp = true)
+                        showMessage(msgConnectRequested)
+                    } else {
+                        handleMissingService()
+                    }
+                }
+
+                Crossfade(
+                    targetState = settings.onboardingCompleted,
+                    label = "onboarding_root_transition",
+                ) { completed ->
+                    if (!completed) {
+                        OnboardingFlow(
+                            state = uiState,
+                            onOpenPermissionSettings = openPermSettings,
+                            onOpenBatterySettings = openBattSettings,
+                            onConnectBand = connectBandAction,
+                            onSendCoverChange = { enabled ->
+                                BandLyricPrefs.setSendCover(context, enabled)
+                            },
+                            onUsePngChange = { enabled ->
+                                BandLyricPrefs.setUsePngCover(context, enabled)
+                            },
+                            onOnlineLyricsChange = { enabled ->
+                                BandLyricPrefs.setOnlineLyricsEnabled(context, enabled)
+                            },
+                            onOnlineLyricSourceChange = { index ->
+                                BandLyricPrefs.setOnlineLyricSourceIndex(context, index)
+                            },
+                            onListenAllPlayersChange = { enabled ->
+                                BandLyricPrefs.setListenAllPlayers(context, enabled)
+                                MediaMonitorService.instance?.reselectActiveSession()
+                            },
+                            onAllowedPlayersChange = { pkgs ->
+                                BandLyricPrefs.setAllowedPlayerPackages(context, pkgs)
+                                MediaMonitorService.instance?.reselectActiveSession()
+                            },
+                            onUseGlassChange = { enabled ->
+                                BandLyricPrefs.setUseGlass(context, enabled)
+                            },
+                            onThemeModeChange = { index ->
+                                BandLyricPrefs.setColorModeIndex(context, index)
+                            },
+                            onComplete = {
+                                BandLyricPrefs.setOnboardingCompleted(context, true)
+                            },
+                        )
+                    } else {
+                        BandLyricScreen(
+                            state = uiState,
+                            appVersion = appVersion,
+                            snackbarHostState = snackbarHostState,
+                            onOpenPermissionSettings = openPermSettings,
+                            onOpenBatterySettings = openBattSettings,
+                            onConnectBand = connectBandAction,
+                            onResendSong = {
+                                val svc = MediaMonitorService.instance
+                                if (svc != null) {
+                                    svc.resendCurrentSong()
+                                    showMessage(msgResendRequested)
+                                } else {
+                                    handleMissingService()
+                                }
+                            },
+                            onMediaAction = { action ->
+                                val svc = MediaMonitorService.instance
+                                if (svc != null) {
+                                    svc.handleRemoteCommand(action)
+                                } else {
+                                    handleMissingService()
+                                }
+                            },
+                            onRematchOnlineLyrics = {
+                                val svc = MediaMonitorService.instance
+                                if (svc != null) {
+                                    showMessage(msgRematchStarted)
+                                    svc.rematchOnlineLyrics { source, count ->
+                                        if (!source.isNullOrBlank() && count > 0) {
+                                            showMessage(getString(R.string.msg_rematch_ok, source, count))
+                                        } else {
+                                            showMessage(msgRematchEmpty)
+                                        }
+                                    }
+                                } else {
+                                    handleMissingService()
+                                }
+                            },
+                            onSendCoverChange = { enabled ->
+                                BandLyricPrefs.setSendCover(context, enabled)
+                            },
+                            onUsePngChange = { enabled ->
+                                BandLyricPrefs.setUsePngCover(context, enabled)
+                            },
+                            onOnlineLyricsChange = { enabled ->
+                                BandLyricPrefs.setOnlineLyricsEnabled(context, enabled)
+                            },
+                            onOnlineLyricSourceChange = { index ->
+                                BandLyricPrefs.setOnlineLyricSourceIndex(context, index)
+                            },
+                            onListenAllPlayersChange = { enabled ->
+                                BandLyricPrefs.setListenAllPlayers(context, enabled)
+                                MediaMonitorService.instance?.reselectActiveSession()
+                            },
+                            onAllowedPlayersChange = { pkgs ->
+                                BandLyricPrefs.setAllowedPlayerPackages(context, pkgs)
+                                MediaMonitorService.instance?.reselectActiveSession()
+                            },
+                            onUseGlassChange = { enabled ->
+                                BandLyricPrefs.setUseGlass(context, enabled)
+                            },
+                            onThemeModeChange = { index ->
+                                BandLyricPrefs.setColorModeIndex(context, index)
+                            },
+                            onRestartOnboarding = {
+                                BandLyricPrefs.setOnboardingCompleted(context, false)
+                            },
+                            onOpenRepo = { openExternalUrl(GITHUB_REPO_URL) },
+                            onOpenIssues = { openExternalUrl(GITHUB_ISSUES_URL) },
+                            onRefreshDiagnostic = {
+                                diagnosticText = MediaMonitorService.instance?.buildDiagnosticReport() ?: diagPlaceholder
+                                showMessage(msgDiagRefreshed)
+                            },
+                            onCopyDiagnostic = {
+                                val report = MediaMonitorService.instance?.buildDiagnosticReport() ?: diagnosticText
+                                diagnosticText = report
+                                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("BandLyricDiag", report))
+                                showMessage(msgDiagCopied)
+                            },
+                        )
+                    }
+                }
             }
         }
     }

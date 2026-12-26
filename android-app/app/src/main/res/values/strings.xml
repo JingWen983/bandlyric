@@ -133,4 +133,26 @@
     <string name="msg_resend_requested">已重新排队发送当前歌曲</string>
     <string name="msg_diag_copied">已复制诊断信息</string>
     <string name="msg_diag_refreshed">诊断信息已刷新</string>
+
+    <string name="onboarding_welcome_title">欢迎使用 BandLyric</string>
+    <string name="onboarding_welcome_subtitle">将手机正在播放的专辑封面与实时时间轴歌词，同步到你的小米手环 9 Pro。</string>
+    <string name="onboarding_perm_page_title">权限与连接</string>
+    <string name="onboarding_perm_required_hint">必须先开启「通知使用权」才能继续下一步</string>
+    <string name="onboarding_keepalive_page_title">后台保活与隐私</string>
+    <string name="onboarding_privacy_title">隐私声明</string>
+    <string name="onboarding_privacy_body">无账号、无广告、无数据上报。仅在启用在线歌词补全时，向网易云音乐、LRCLIB 或 LrcApi 发送当前歌曲的歌名、歌手与时长以匹配歌词。</string>
+    <string name="onboarding_keepalive_tip_title">HyperOS 后台建议</string>
+    <string name="onboarding_keepalive_tip_body">完成电池优化授权后，建议在最近任务中将 BandLyric 加锁并开启自启动，避免熄屏后中断同步。</string>
+    <string name="onboarding_prefs_page_title">偏好设置</string>
+    <string name="onboarding_end_title">准备就绪</string>
+    <string name="onboarding_end_subtitle">现在打开任意音乐播放器，封面与实时歌词就会同步到你的小米手环 9 Pro。</string>
+    <string name="onboarding_summary_welcome">欢迎来到 BandLyric</string>
+    <string name="onboarding_summary_perm_todo">请先开启通知使用权</string>
+    <string name="onboarding_summary_perm_done">权限已就绪，可连接手环或继续</string>
+    <string name="onboarding_summary_keepalive">保持后台稳定运行</string>
+    <string name="onboarding_summary_prefs">按喜好调整播放器、歌词与外观</string>
+    <string name="onboarding_summary_end">准备完成，点击进入应用</string>
+    <string name="onboarding_restart_title">重新查看引导</string>
+    <string name="onboarding_restart_summary">再次浏览首次启动引导与权限配置步骤</string>
+    <string name="cd_onboarding_next">下一步</string>
 </resources>

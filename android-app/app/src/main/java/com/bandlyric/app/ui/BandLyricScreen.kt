@@ -129,6 +129,7 @@ data class BandLyricUiState(
 @Composable
 fun BandLyricScreen(
     state: BandLyricUiState,
+    appVersion: String,
     snackbarHostState: SnackbarHostState,
     onOpenPermissionSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
@@ -144,6 +145,7 @@ fun BandLyricScreen(
     onAllowedPlayersChange: (Set<String>) -> Unit,
     onUseGlassChange: (Boolean) -> Unit,
     onThemeModeChange: (Int) -> Unit,
+    onRestartOnboarding: () -> Unit,
     onOpenRepo: () -> Unit,
     onOpenIssues: () -> Unit,
     onRefreshDiagnostic: () -> Unit,
@@ -300,6 +302,7 @@ fun BandLyricScreen(
 
                     AppDestination.Settings -> SettingsPage(
                         state = state,
+                        appVersion = appVersion,
                         useGlass = useGlass,
                         shellBackdrop = shellBackdrop,
                         bottomBarPadding = bottomBarPadding,
@@ -315,6 +318,7 @@ fun BandLyricScreen(
                         onOpenWhitelistDialog = { showWhitelistDialog = true },
                         onUseGlassChange = onUseGlassChange,
                         onThemeModeChange = onThemeModeChange,
+                        onRestartOnboarding = onRestartOnboarding,
                         onOpenRepo = onOpenRepo,
                         onOpenIssues = onOpenIssues,
                         onRefreshDiagnostic = onRefreshDiagnostic,
@@ -325,36 +329,50 @@ fun BandLyricScreen(
         }
 
         // Keep OverlayDialog composed at root Scaffold level for smooth enter/exit transitions
-        OverlayDialog(
+        PlayerWhitelistDialog(
             show = showWhitelistDialog,
-            title = stringResource(R.string.dialog_whitelist_title),
+            allowedPackages = state.settings.allowedPlayerPackages,
+            onAllowedPlayersChange = onAllowedPlayersChange,
             onDismissRequest = { showWhitelistDialog = false },
+        )
+    }
+}
+
+@Composable
+internal fun PlayerWhitelistDialog(
+    show: Boolean,
+    allowedPackages: Set<String>,
+    onAllowedPlayersChange: (Set<String>) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    OverlayDialog(
+        show = show,
+        title = stringResource(R.string.dialog_whitelist_title),
+        onDismissRequest = onDismissRequest,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+            BandLyricSettings.KNOWN_PLAYERS.forEach { (pkg, label) ->
+                CheckboxPreference(
+                    title = label,
+                    summary = pkg,
+                    checked = allowedPackages.contains(pkg),
+                    onCheckedChange = { checked ->
+                        val updated = if (checked) allowedPackages + pkg else allowedPackages - pkg
+                        onAllowedPlayersChange(updated)
+                    },
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = onDismissRequest,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColorsPrimary(),
             ) {
-                val currentSet = state.settings.allowedPlayerPackages
-                BandLyricSettings.KNOWN_PLAYERS.forEach { (pkg, label) ->
-                    CheckboxPreference(
-                        title = label,
-                        summary = pkg,
-                        checked = currentSet.contains(pkg),
-                        onCheckedChange = { checked ->
-                            val updated = if (checked) currentSet + pkg else currentSet - pkg
-                            onAllowedPlayersChange(updated)
-                        },
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Button(
-                    onClick = { showWhitelistDialog = false },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text(text = stringResource(R.string.dialog_done))
-                }
+                Text(text = stringResource(R.string.dialog_done))
             }
         }
     }
@@ -859,6 +877,7 @@ private fun HomePlaybackPage(
 @Composable
 private fun SettingsPage(
     state: BandLyricUiState,
+    appVersion: String,
     useGlass: Boolean,
     shellBackdrop: Backdrop,
     bottomBarPadding: androidx.compose.ui.unit.Dp,
@@ -874,6 +893,7 @@ private fun SettingsPage(
     onOpenWhitelistDialog: () -> Unit,
     onUseGlassChange: (Boolean) -> Unit,
     onThemeModeChange: (Int) -> Unit,
+    onRestartOnboarding: () -> Unit,
     onOpenRepo: () -> Unit,
     onOpenIssues: () -> Unit,
     onRefreshDiagnostic: () -> Unit,
@@ -1057,134 +1077,41 @@ private fun SettingsPage(
 
             // 1.5 播放器监听
             item(key = "section_players") {
-                SmallTitle(text = stringResource(R.string.section_players))
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
-                    SwitchPreference(
-                        checked = state.settings.listenAllPlayers,
-                        onCheckedChange = onListenAllPlayersChange,
-                        title = stringResource(R.string.pref_listen_all),
-                        summary = stringResource(R.string.pref_listen_all_summary),
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-
-                    ArrowPreference(
-                        title = stringResource(R.string.pref_whitelist),
-                        summary = if (state.settings.listenAllPlayers) {
-                            stringResource(R.string.pref_whitelist_all_hint)
-                        } else {
-                            stringResource(R.string.pref_whitelist_fmt, state.settings.allowedPlayerPackages.size)
-                        },
-                        enabled = !state.settings.listenAllPlayers,
-                        onClick = onOpenWhitelistDialog,
-                    )
-                }
+                PlayersSettingsCard(
+                    listenAllPlayers = state.settings.listenAllPlayers,
+                    allowedCount = state.settings.allowedPlayerPackages.size,
+                    onListenAllPlayersChange = onListenAllPlayersChange,
+                    onOpenWhitelistDialog = onOpenWhitelistDialog,
+                )
             }
 
             // 2. 歌词获取
             item(key = "section_lyrics") {
-                SmallTitle(text = stringResource(R.string.section_lyrics))
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
-                    SwitchPreference(
-                        checked = state.settings.onlineLyricsEnabled,
-                        onCheckedChange = onOnlineLyricsChange,
-                        title = stringResource(R.string.pref_online_lyrics),
-                        summary = stringResource(R.string.pref_online_lyrics_summary),
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-
-                    if (useGlass) {
-                        GlassDropdownPreference(
-                            onSelectedIndexChange = onOnlineLyricSourceChange,
-                            items = lyricSourceItems,
-                            selectedIndex = state.settings.onlineLyricSourceIndex,
-                            title = stringResource(R.string.pref_online_source),
-                            backdrop = shellBackdrop,
-                            enabled = state.settings.onlineLyricsEnabled,
-                        )
-                    } else {
-                        OverlayDropdownPreference(
-                            items = lyricSourceItems,
-                            selectedIndex = state.settings.onlineLyricSourceIndex,
-                            title = stringResource(R.string.pref_online_source),
-                            enabled = state.settings.onlineLyricsEnabled,
-                            onSelectedIndexChange = onOnlineLyricSourceChange,
-                        )
-                    }
-                }
+                LyricsSettingsCard(
+                    useGlass = useGlass,
+                    shellBackdrop = shellBackdrop,
+                    onlineLyricsEnabled = state.settings.onlineLyricsEnabled,
+                    onlineLyricSourceIndex = state.settings.onlineLyricSourceIndex,
+                    lyricSourceItems = lyricSourceItems,
+                    onOnlineLyricsChange = onOnlineLyricsChange,
+                    onOnlineLyricSourceChange = onOnlineLyricSourceChange,
+                )
             }
 
             // 3. 传输与外观
             item(key = "section_transfer") {
-                SmallTitle(text = stringResource(R.string.section_transfer))
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
-                    SwitchPreference(
-                        checked = state.settings.sendCover,
-                        onCheckedChange = onSendCoverChange,
-                        title = stringResource(R.string.pref_send_cover),
-                        summary = stringResource(R.string.pref_send_cover_summary),
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-
-                    SwitchPreference(
-                        checked = state.settings.usePngCover,
-                        onCheckedChange = onUsePngChange,
-                        enabled = state.settings.sendCover,
-                        title = stringResource(R.string.pref_use_png),
-                        summary = stringResource(
-                            if (state.settings.sendCover) {
-                                R.string.pref_use_png_summary
-                            } else {
-                                R.string.pref_use_png_disabled_summary
-                            },
-                        ),
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-
-                    SwitchPreference(
-                        checked = state.settings.useGlass,
-                        onCheckedChange = onUseGlassChange,
-                        title = stringResource(R.string.pref_use_glass),
-                        summary = stringResource(R.string.pref_use_glass_summary),
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-
-                    if (useGlass) {
-                        GlassDropdownPreference(
-                            onSelectedIndexChange = onThemeModeChange,
-                            items = themeItems,
-                            selectedIndex = state.settings.colorModeIndex,
-                            title = stringResource(R.string.pref_theme),
-                            backdrop = shellBackdrop,
-                        )
-                    } else {
-                        OverlayDropdownPreference(
-                            items = themeItems,
-                            selectedIndex = state.settings.colorModeIndex,
-                            title = stringResource(R.string.pref_theme),
-                            onSelectedIndexChange = onThemeModeChange,
-                        )
-                    }
-                }
+                TransferAppearanceSettingsCard(
+                    useGlass = useGlass,
+                    shellBackdrop = shellBackdrop,
+                    sendCover = state.settings.sendCover,
+                    usePngCover = state.settings.usePngCover,
+                    colorModeIndex = state.settings.colorModeIndex,
+                    themeItems = themeItems,
+                    onSendCoverChange = onSendCoverChange,
+                    onUsePngChange = onUsePngChange,
+                    onUseGlassChange = onUseGlassChange,
+                    onThemeModeChange = onThemeModeChange,
+                )
             }
 
             // 4. 诊断信息
@@ -1256,7 +1183,15 @@ private fun SettingsPage(
                 ) {
                     BasicComponent(
                         title = stringResource(R.string.about_version_title),
-                        summary = stringResource(R.string.about_version_fmt, "1.0.0"),
+                        summary = stringResource(R.string.about_version_fmt, appVersion),
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+                    ArrowPreference(
+                        title = stringResource(R.string.onboarding_restart_title),
+                        summary = stringResource(R.string.onboarding_restart_summary),
+                        onClick = onRestartOnboarding,
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
@@ -1276,6 +1211,149 @@ private fun SettingsPage(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun PlayersSettingsCard(
+    listenAllPlayers: Boolean,
+    allowedCount: Int,
+    onListenAllPlayersChange: (Boolean) -> Unit,
+    onOpenWhitelistDialog: () -> Unit,
+) {
+    SmallTitle(text = stringResource(R.string.section_players))
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 12.dp),
+    ) {
+        SwitchPreference(
+            checked = listenAllPlayers,
+            onCheckedChange = onListenAllPlayersChange,
+            title = stringResource(R.string.pref_listen_all),
+            summary = stringResource(R.string.pref_listen_all_summary),
+        )
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+        ArrowPreference(
+            title = stringResource(R.string.pref_whitelist),
+            summary = if (listenAllPlayers) {
+                stringResource(R.string.pref_whitelist_all_hint)
+            } else {
+                stringResource(R.string.pref_whitelist_fmt, allowedCount)
+            },
+            enabled = !listenAllPlayers,
+            onClick = onOpenWhitelistDialog,
+        )
+    }
+}
+
+@Composable
+internal fun LyricsSettingsCard(
+    useGlass: Boolean,
+    shellBackdrop: Backdrop,
+    onlineLyricsEnabled: Boolean,
+    onlineLyricSourceIndex: Int,
+    lyricSourceItems: List<String>,
+    onOnlineLyricsChange: (Boolean) -> Unit,
+    onOnlineLyricSourceChange: (Int) -> Unit,
+) {
+    SmallTitle(text = stringResource(R.string.section_lyrics))
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 12.dp),
+    ) {
+        SwitchPreference(
+            checked = onlineLyricsEnabled,
+            onCheckedChange = onOnlineLyricsChange,
+            title = stringResource(R.string.pref_online_lyrics),
+            summary = stringResource(R.string.pref_online_lyrics_summary),
+        )
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+        if (useGlass) {
+            GlassDropdownPreference(
+                onSelectedIndexChange = onOnlineLyricSourceChange,
+                items = lyricSourceItems,
+                selectedIndex = onlineLyricSourceIndex,
+                title = stringResource(R.string.pref_online_source),
+                backdrop = shellBackdrop,
+                enabled = onlineLyricsEnabled,
+            )
+        } else {
+            OverlayDropdownPreference(
+                items = lyricSourceItems,
+                selectedIndex = onlineLyricSourceIndex,
+                title = stringResource(R.string.pref_online_source),
+                enabled = onlineLyricsEnabled,
+                onSelectedIndexChange = onOnlineLyricSourceChange,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun TransferAppearanceSettingsCard(
+    useGlass: Boolean,
+    shellBackdrop: Backdrop,
+    sendCover: Boolean,
+    usePngCover: Boolean,
+    colorModeIndex: Int,
+    themeItems: List<String>,
+    onSendCoverChange: (Boolean) -> Unit,
+    onUsePngChange: (Boolean) -> Unit,
+    onUseGlassChange: (Boolean) -> Unit,
+    onThemeModeChange: (Int) -> Unit,
+) {
+    SmallTitle(text = stringResource(R.string.section_transfer))
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 12.dp),
+    ) {
+        SwitchPreference(
+            checked = sendCover,
+            onCheckedChange = onSendCoverChange,
+            title = stringResource(R.string.pref_send_cover),
+            summary = stringResource(R.string.pref_send_cover_summary),
+        )
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+        SwitchPreference(
+            checked = usePngCover,
+            onCheckedChange = onUsePngChange,
+            enabled = sendCover,
+            title = stringResource(R.string.pref_use_png),
+            summary = stringResource(
+                if (sendCover) R.string.pref_use_png_summary
+                else R.string.pref_use_png_disabled_summary,
+            ),
+        )
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+        SwitchPreference(
+            checked = useGlass,
+            onCheckedChange = onUseGlassChange,
+            title = stringResource(R.string.pref_use_glass),
+            summary = stringResource(R.string.pref_use_glass_summary),
+        )
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+        if (useGlass) {
+            GlassDropdownPreference(
+                onSelectedIndexChange = onThemeModeChange,
+                items = themeItems,
+                selectedIndex = colorModeIndex,
+                title = stringResource(R.string.pref_theme),
+                backdrop = shellBackdrop,
+            )
+        } else {
+            OverlayDropdownPreference(
+                items = themeItems,
+                selectedIndex = colorModeIndex,
+                title = stringResource(R.string.pref_theme),
+                onSelectedIndexChange = onThemeModeChange,
+            )
         }
     }
 }
