@@ -98,10 +98,12 @@
                 <text class="lyric-prev">{{prevLine}}</text>
                 <text class="lyric-curr">{{currLine}}</text>
                 <text if="{{currTrans}}" class="lyric-trans">{{currTrans}}</text>
-                <text class="lyric-next">{{nextLine}}</text>
-                <text class="lyric-next2">{{next2Line}}</text>
-                <text class="lyric-next3">{{next3Line}}</text>
-                <text class="lyric-next4">{{next4Line}}</text>
+                <text if="{{nextLine}}" class="lyric-next">{{nextLine}}</text>
+                <text if="{{next2Line}}" class="lyric-next2">{{next2Line}}</text>
+                <text if="{{next3Line}}" class="lyric-next3">{{next3Line}}</text>
+                <text if="{{next4Line}}" class="lyric-next4">{{next4Line}}</text>
+                <text if="{{next5Line}}" class="lyric-next5">{{next5Line}}</text>
+                <text if="{{next6Line}}" class="lyric-next6">{{next6Line}}</text>
               </div>
             </div>
 
@@ -283,6 +285,32 @@ let clockTickCounter = 0
 
 const LYRIC_SLIDE_MS = 280
 const LYRIC_SLIDE_OFFSET_PX = 28
+const LYRIC_AREA_WIDTH_PX = 300
+const LYRIC_BUDGET_HEIGHT_PX = 316
+
+/**
+ * Estimates wrapped line count for a string inside [maxWidthPx] at [fontSizePx].
+ * CJK/full-width glyphs count as ~1.0em, ASCII/narrow glyphs as ~0.56em.
+ */
+function estimateWrappedLines(text, fontSizePx, maxWidthPx, maxLines) {
+  const s = String(text || '')
+  if (!s) return 0
+  let totalWidth = 0
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i)
+    if (code >= 0x2000) {
+      totalWidth += fontSizePx * 1.02
+    } else if (code >= 0x41 && code <= 0x5a) {
+      totalWidth += fontSizePx * 0.66
+    } else if (code === 0x20) {
+      totalWidth += fontSizePx * 0.32
+    } else {
+      totalWidth += fontSizePx * 0.56
+    }
+  }
+  const lines = Math.max(1, Math.ceil(totalWidth / maxWidthPx))
+  return Math.min(maxLines || 1, lines)
+}
 
 let prevParity = false
 let playParity = false
@@ -511,6 +539,8 @@ export default {
     next2Line: '',
     next3Line: '',
     next4Line: '',
+    next5Line: '',
+    next6Line: '',
     progressPercent: 0,
     posText: '00:00',
     durText: '00:00',
@@ -1063,6 +1093,8 @@ export default {
       this.next2Line = ''
       this.next3Line = ''
       this.next4Line = ''
+      this.next5Line = ''
+      this.next6Line = ''
       this.resetCoverTransfer('', 0, 'jpg')
       this.clearCoverUi()
       this.updateProgressUI()
@@ -1085,6 +1117,8 @@ export default {
       this.next2Line = ''
       this.next3Line = ''
       this.next4Line = ''
+      this.next5Line = ''
+      this.next6Line = ''
       this.resetCoverTransfer(this.songId, 0, 'jpg')
       if (!data.hasCover) {
         this.clearCoverUi()
@@ -1247,6 +1281,8 @@ export default {
       this.next2Line = ''
       this.next3Line = ''
       this.next4Line = ''
+      this.next5Line = ''
+      this.next6Line = ''
     } else {
       this.syncLyricLine()
     }
@@ -1360,24 +1396,59 @@ export default {
     }
     const prevIdx = this.activeIndex
     const direction = prevIdx >= 0 && idx < prevIdx ? -1 : 1
+    const baseIdx = idx >= 0 ? idx : 0
     this.activeIndex = idx
-    if (idx >= 0) {
-      this.prevLine = idx > 0 ? (lyricLines[idx - 1].text || '') : ''
-      this.currLine = lyricLines[idx].text || ''
-      this.currTrans = lyricLines[idx].tr || ''
-      this.nextLine = idx + 1 < lyricLines.length ? (lyricLines[idx + 1].text || '') : ''
-      this.next2Line = idx + 2 < lyricLines.length ? (lyricLines[idx + 2].text || '') : ''
-      this.next3Line = idx + 3 < lyricLines.length ? (lyricLines[idx + 3].text || '') : ''
-      this.next4Line = idx + 4 < lyricLines.length ? (lyricLines[idx + 4].text || '') : ''
-    } else {
-      this.prevLine = ''
-      this.currLine = lyricLines[0].text || ''
-      this.currTrans = lyricLines[0].tr || ''
-      this.nextLine = lyricLines.length > 1 ? (lyricLines[1].text || '') : ''
-      this.next2Line = lyricLines.length > 2 ? (lyricLines[2].text || '') : ''
-      this.next3Line = lyricLines.length > 3 ? (lyricLines[3].text || '') : ''
-      this.next4Line = lyricLines.length > 4 ? (lyricLines[4].text || '') : ''
+
+    const prevText = baseIdx > 0 ? (lyricLines[baseIdx - 1].text || '') : ''
+    const currText = lyricLines[baseIdx].text || ''
+    const transText = lyricLines[baseIdx].tr || ''
+
+    this.prevLine = prevText
+    this.currLine = currText
+    this.currTrans = transText
+
+    // Compute exact remaining vertical budget so short lyrics fill the canvas while tall 2-line + trans lyrics never overflow
+    let used = 0
+    // Reserve prev line slot (20px font, single line + 10px bottom margin)
+    used += 28 + 10
+    // Current line (30px bold, up to 2 lines, ~1.30 line-height)
+    const currLines = estimateWrappedLines(currText, 30, LYRIC_AREA_WIDTH_PX, 2)
+    used += currLines * 40
+    // Translation (19px, up to 2 lines + 6px top margin)
+    if (transText) {
+      const transLines = estimateWrappedLines(transText, 19, LYRIC_AREA_WIDTH_PX, 2)
+      used += 6 + transLines * 26
     }
+
+    const nextSpecs = [
+      { key: 'nextLine', fontSize: 22, lineHeight: 30, marginTop: 14, maxLines: 2 },
+      { key: 'next2Line', fontSize: 20, lineHeight: 27, marginTop: 12, maxLines: 1 },
+      { key: 'next3Line', fontSize: 18, lineHeight: 25, marginTop: 12, maxLines: 1 },
+      { key: 'next4Line', fontSize: 17, lineHeight: 24, marginTop: 12, maxLines: 1 },
+      { key: 'next5Line', fontSize: 16, lineHeight: 23, marginTop: 11, maxLines: 1 },
+      { key: 'next6Line', fontSize: 15, lineHeight: 21, marginTop: 11, maxLines: 1 }
+    ]
+
+    let stopped = false
+    for (let i = 0; i < nextSpecs.length; i++) {
+      const spec = nextSpecs[i]
+      const targetIdx = baseIdx + 1 + i
+      if (stopped || targetIdx >= lyricLines.length) {
+        this[spec.key] = ''
+        continue
+      }
+      const lineText = lyricLines[targetIdx].text || ''
+      const wrapped = estimateWrappedLines(lineText, spec.fontSize, LYRIC_AREA_WIDTH_PX, spec.maxLines)
+      const needed = spec.marginTop + wrapped * spec.lineHeight
+      if (used + needed <= LYRIC_BUDGET_HEIGHT_PX) {
+        this[spec.key] = lineText
+        used += needed
+      } else {
+        this[spec.key] = ''
+        stopped = true
+      }
+    }
+
     if (this.viewMode === 'lyrics' && prevIdx >= 0) {
       this.triggerLyricLineAnim(direction)
     }
@@ -1794,7 +1865,8 @@ export default {
   align-items: flex-start;
   padding-left: 18px;
   padding-right: 18px;
-  padding-top: 4px;
+  padding-top: 8px;
+  padding-bottom: 6px;
   background-color: #000000;
 }
 
@@ -1814,7 +1886,7 @@ export default {
   text-align: left;
   lines: 1;
   text-overflow: ellipsis;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .lyric-curr {
@@ -1829,52 +1901,72 @@ export default {
 
 .lyric-trans {
   width: 300px;
-  font-size: 18px;
-  color: rgba(255, 255, 255, 0.74);
+  font-size: 19px;
+  color: rgba(255, 255, 255, 0.76);
   text-align: left;
-  lines: 1;
+  lines: 2;
   text-overflow: ellipsis;
-  margin-top: 5px;
+  margin-top: 6px;
 }
 
 .lyric-next {
   width: 300px;
-  font-size: 21px;
-  color: rgba(255, 255, 255, 0.54);
+  font-size: 22px;
+  color: rgba(255, 255, 255, 0.60);
   text-align: left;
   lines: 2;
   text-overflow: ellipsis;
-  margin-top: 12px;
+  margin-top: 14px;
 }
 
 .lyric-next2 {
   width: 300px;
-  font-size: 19px;
-  color: rgba(255, 255, 255, 0.36);
+  font-size: 20px;
+  color: rgba(255, 255, 255, 0.44);
   text-align: left;
   lines: 1;
   text-overflow: ellipsis;
-  margin-top: 11px;
+  margin-top: 12px;
 }
 
 .lyric-next3 {
   width: 300px;
-  font-size: 17px;
-  color: rgba(255, 255, 255, 0.24);
+  font-size: 18px;
+  color: rgba(255, 255, 255, 0.30);
   text-align: left;
   lines: 1;
   text-overflow: ellipsis;
-  margin-top: 11px;
+  margin-top: 12px;
 }
 
 .lyric-next4 {
+  width: 300px;
+  font-size: 17px;
+  color: rgba(255, 255, 255, 0.22);
+  text-align: left;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-top: 12px;
+}
+
+.lyric-next5 {
   width: 300px;
   font-size: 16px;
   color: rgba(255, 255, 255, 0.16);
   text-align: left;
   lines: 1;
   text-overflow: ellipsis;
-  margin-top: 10px;
+  margin-top: 11px;
+}
+
+.lyric-next6 {
+  width: 300px;
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.12);
+  text-align: left;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-top: 11px;
 }
 
 .lyrics-controls-bar {
