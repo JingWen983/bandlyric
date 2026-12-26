@@ -2,16 +2,16 @@
   <div
     class="page"
     style="background-color: {{bgColor}};"
-    @swipe="onLyricSwipe"
-    @touchstart="onLyricTouchStart"
-    @touchmove="onLyricTouchMove"
-    @touchend="onLyricTouchEnd"
+    @swipe="onGestureSwipe"
+    @touchstart="onGestureTouchStart"
+    @touchmove="onGestureTouchMove"
+    @touchend="onGestureTouchEnd"
   >
-    <!-- Top header bar (matches reference layout: < AppName/Title   9:28) -->
+    <!-- Persistent Top Header (52px) -->
     <div class="header">
       <div class="header-left" onclick="onHeaderBack">
         <image class="back-icon" src="/common/icons/back.png"></image>
-        <text class="header-title">{{viewMode === 'cover' ? 'BandLyric' : title}}</text>
+        <text class="header-title">{{headerTitle}}</text>
       </div>
       <div class="header-right">
         <div class="status-dot {{connected ? 'dot-on' : 'dot-off'}}"></div>
@@ -19,99 +19,173 @@
       </div>
     </div>
 
-    <!-- View 1: Cover view (tap cover/title/artist area to enter lyrics view) -->
-    <div if="{{viewMode === 'cover'}}" class="view-container">
-      <div class="cover-hero" onclick="openLyrics">
-        <div class="cover-wrap">
-          <image if="{{coverUri}}" class="cover-img" src="{{coverUri}}"></image>
-          <div if="{{!coverUri}}" class="cover-placeholder">
-            <image class="cover-note-icon" src="/common/icons/music_note.png"></image>
+    <!-- Single-page spatial stack (336x428) hosting all 3 views & shared-element overlay -->
+    <stack class="body-stack">
+      <!-- ==================== VIEW 1: COVER (ORIGIN) ==================== -->
+      <div
+        if="{{showCoverLayer}}"
+        class="layer {{coverAnimClass}}"
+        @swipe="onGestureSwipe"
+        @touchstart="onGestureTouchStart"
+        @touchmove="onGestureTouchMove"
+        @touchend="onGestureTouchEnd"
+      >
+        <div class="cover-hero" onclick="onTapCoverHero">
+          <div class="cover-wrap">
+            <image if="{{coverUri}}" class="cover-img" src="{{coverUri}}"></image>
+            <div if="{{!coverUri}}" class="cover-placeholder">
+              <image class="cover-note-icon" src="/common/icons/music_note.png"></image>
+            </div>
+          </div>
+          <text class="cover-title">{{title}}</text>
+          <text class="cover-artist">{{artist}}</text>
+        </div>
+
+        <div class="cover-controls-bar">
+          <div class="pill-btn {{prevBtnAnim}}" onclick="onPrev">
+            <image class="pill-icon" src="/common/icons/prev.png"></image>
+          </div>
+          <!-- Static spacer reserves center slot; button itself is positioned explicitly below -->
+          <div class="play-slot-spacer"></div>
+          <div class="pill-btn {{nextBtnAnim}}" onclick="onNext">
+            <image class="pill-icon" src="/common/icons/next.png"></image>
           </div>
         </div>
-        <text class="cover-title">{{title}}</text>
-        <text class="cover-artist">{{artist}}</text>
-      </div>
 
-      <!-- Bottom controls: pill Prev, circular progress-ring Play/Pause, pill Next -->
-      <div class="cover-controls">
-        <div class="pill-btn" onclick="onPrev">
-          <image class="pill-icon" src="/common/icons/prev.png"></image>
+        <!-- Static interactive Play/Pause button on Cover view (hidden only while shared element morphs) -->
+        <div if="{{showCoverPlayBtn}}" class="cover-play-pos">
+          <stack class="play-ring-lg">
+            <progress type="arc" class="play-arc-lg" percent="{{progressPercent}}"></progress>
+            <div class="play-inner-wrap-lg">
+              <div class="play-inner-btn-lg {{playBtnAnim}}" onclick="onPlayPause">
+                <image if="{{isPlaying}}" class="play-icon-lg" src="/common/icons/pause.png"></image>
+                <image if="{{!isPlaying}}" class="play-icon-lg" src="/common/icons/play.png"></image>
+              </div>
+            </div>
+          </stack>
         </div>
 
-        <stack class="play-ring-stack">
-          <progress type="arc" class="play-arc" percent="{{progressPercent}}"></progress>
-          <div class="play-inner-wrap">
-            <div class="play-inner-btn" onclick="onPlayPause">
-              <image if="{{isPlaying}}" class="play-icon" src="/common/icons/pause.png"></image>
-              <image if="{{!isPlaying}}" class="play-icon-play" src="/common/icons/play.png"></image>
+        <!-- Subtle bottom pill hinting "More" page below -->
+        <div class="more-cue-wrap">
+          <div class="more-cue-pill"></div>
+        </div>
+      </div>
+
+      <!-- ==================== VIEW 2: LYRICS (RIGHT OF COVER) ==================== -->
+      <div
+        if="{{showLyricsLayer}}"
+        class="layer {{lyricsAnimClass}}"
+        @swipe="onGestureSwipe"
+        @touchstart="onGestureTouchStart"
+        @touchmove="onGestureTouchMove"
+        @touchend="onGestureTouchEnd"
+      >
+        <div
+          class="lyric-area"
+          @swipe="onGestureSwipe"
+          @touchstart="onGestureTouchStart"
+          @touchmove="onGestureTouchMove"
+          @touchend="onGestureTouchEnd"
+        >
+          <text class="lyric-far">{{prev2Line}}</text>
+          <text class="lyric-near">{{prevLine}}</text>
+          <text class="lyric-curr {{lyricLineAnim}}">{{currLine}}</text>
+          <text if="{{currTrans}}" class="lyric-trans {{lyricLineAnim}}">{{currTrans}}</text>
+          <text class="lyric-near">{{nextLine}}</text>
+          <text class="lyric-far">{{next2Line}}</text>
+        </div>
+
+        <!-- Static interactive Play/Pause (left) on Lyrics view (hidden only while shared element morphs) -->
+        <div if="{{showLyricsPlayBtn}}" class="lyrics-play-pos">
+          <stack class="play-ring-sm">
+            <progress type="arc" class="play-arc-sm" percent="{{progressPercent}}"></progress>
+            <div class="play-inner-wrap-sm">
+              <div class="play-inner-btn-sm {{playBtnAnim}}" onclick="onPlayPause">
+                <image if="{{isPlaying}}" class="play-icon-sm" src="/common/icons/pause.png"></image>
+                <image if="{{!isPlaying}}" class="play-icon-sm" src="/common/icons/play.png"></image>
+              </div>
+            </div>
+          </stack>
+        </div>
+
+        <!-- Favorite Heart button (right) on Lyrics view -->
+        <div class="lyrics-like-pos">
+          <div class="like-btn {{isLiked ? 'like-btn-active' : ''}} {{likeBtnAnim}}" onclick="onToggleLike">
+            <image if="{{isLiked}}" class="like-icon" src="/common/icons/heart_filled.png"></image>
+            <image if="{{!isLiked}}" class="like-icon" src="/common/icons/heart_outline.png"></image>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== VIEW 3: MORE (BELOW COVER) ==================== -->
+      <div
+        if="{{showMoreLayer}}"
+        class="layer {{moreAnimClass}}"
+        @swipe="onGestureSwipe"
+        @touchstart="onGestureTouchStart"
+        @touchmove="onGestureTouchMove"
+        @touchend="onGestureTouchEnd"
+      >
+        <div class="more-content">
+          <!-- Progress & Seek Card -->
+          <div class="more-card">
+            <div class="card-head">
+              <text class="card-label">播放进度</text>
+              <text class="card-value">{{posText}} / {{durText}}</text>
+            </div>
+            <div class="more-progress-track">
+              <div class="more-progress-fill" style="width: {{progressPercent}}%;"></div>
+            </div>
+            <div class="seek-row">
+              <div class="seek-btn {{seekBackAnim}}" onclick="onSeekBack">
+                <text class="seek-text">-15s</text>
+              </div>
+              <div class="seek-btn {{seekFwdAnim}}" onclick="onSeekForward">
+                <text class="seek-text">+15s</text>
+              </div>
+            </div>
+          </div>
+
+          <!-- Volume Control Card -->
+          <div class="more-card">
+            <div class="card-head">
+              <text class="card-label">手机音量</text>
+              <text class="card-value">{{volumeText}}</text>
+            </div>
+            <div class="vol-row">
+              <div class="vol-btn {{volDownAnim}}" onclick="onVolumeDown">
+                <image class="vol-icon" src="/common/icons/vol_down.png"></image>
+              </div>
+              <div class="vol-track">
+                <div class="vol-fill" style="width: {{volumeBarPct}}%;"></div>
+              </div>
+              <div class="vol-btn {{volUpAnim}}" onclick="onVolumeUp">
+                <image class="vol-icon" src="/common/icons/vol_up.png"></image>
+              </div>
+            </div>
+          </div>
+
+          <!-- Manual Sync Action Pill -->
+          <div class="sync-pill {{syncBtnAnim}}" onclick="onRequestSync">
+            <image class="sync-icon" src="/common/icons/sync.png"></image>
+            <text class="sync-text">刷新同步</text>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== SHARED-ELEMENT PLAY/PAUSE FLOAT ==================== -->
+      <div if="{{sharedPlayActive}}" class="shared-play-wrap {{sharedPlayAnimClass}}">
+        <stack class="play-ring-lg">
+          <progress type="arc" class="play-arc-lg" percent="{{progressPercent}}"></progress>
+          <div class="play-inner-wrap-lg">
+            <div class="play-inner-btn-lg">
+              <image if="{{isPlaying}}" class="play-icon-lg" src="/common/icons/pause.png"></image>
+              <image if="{{!isPlaying}}" class="play-icon-lg" src="/common/icons/play.png"></image>
             </div>
           </div>
         </stack>
-
-        <div class="pill-btn" onclick="onNext">
-          <image class="pill-icon" src="/common/icons/next.png"></image>
-        </div>
       </div>
-    </div>
-
-    <!-- View 2: Lyrics view (swipe left to return to cover view) -->
-    <div
-      if="{{viewMode === 'lyrics'}}"
-      class="view-container"
-      @swipe="onLyricSwipe"
-      @touchstart="onLyricTouchStart"
-      @touchmove="onLyricTouchMove"
-      @touchend="onLyricTouchEnd"
-    >
-      <div
-        class="lyric-area"
-        @swipe="onLyricSwipe"
-        @touchstart="onLyricTouchStart"
-        @touchmove="onLyricTouchMove"
-        @touchend="onLyricTouchEnd"
-      >
-        <text class="lyric-far">{{prev2Line}}</text>
-        <text class="lyric-near">{{prevLine}}</text>
-        <text class="lyric-curr">{{currLine}}</text>
-        <text if="{{currTrans}}" class="lyric-trans">{{currTrans}}</text>
-        <text class="lyric-near">{{nextLine}}</text>
-        <text class="lyric-far">{{next2Line}}</text>
-        <text class="swipe-hint">左滑返回封面</text>
-      </div>
-
-      <!-- Progress bar (tap left/right timestamps for -15s / +15s seek) -->
-      <div class="progress-section">
-        <div class="progress-track">
-          <div class="progress-fill" style="width: {{progressPercent}}%;"></div>
-        </div>
-        <div class="time-row">
-          <div class="time-tap" onclick="onSeekBack">
-            <text class="time-text">{{posText}} -15s</text>
-          </div>
-          <div class="time-tap" onclick="onSeekForward">
-            <text class="time-text">+15s {{durText}}</text>
-          </div>
-        </div>
-      </div>
-
-      <!-- Favorite, phone volume & sync pill bar -->
-      <div class="lyric-utils">
-        <div class="util-btn {{isLiked ? 'util-liked' : ''}}" onclick="onToggleLike">
-          <image if="{{isLiked}}" class="util-icon-like" src="/common/icons/heart_filled.png"></image>
-          <image if="{{!isLiked}}" class="util-icon-like" src="/common/icons/heart_outline.png"></image>
-        </div>
-        <div class="util-btn" onclick="onVolumeDown">
-          <image class="util-icon" src="/common/icons/vol_down.png"></image>
-        </div>
-        <text class="vol-text">{{volumeText}}</text>
-        <div class="util-btn" onclick="onVolumeUp">
-          <image class="util-icon" src="/common/icons/vol_up.png"></image>
-        </div>
-        <div class="util-btn" onclick="onRequestSync">
-          <image class="util-icon" src="/common/icons/sync.png"></image>
-        </div>
-      </div>
-    </div>
+    </stack>
 
     <text if="{{toastText}}" class="toast">{{toastText}}</text>
   </div>
@@ -131,6 +205,13 @@ const MAX_LYRIC_CHUNKS = 20
 const FILE_OP_TIMEOUT_MS = 5000
 const COVER_DIR = 'internal://cache'
 const DEFAULT_BG_COLOR = '#000000'
+
+// Transition & gesture anti-mis-trigger tuning
+const TRANSITION_MS = 260
+const EXIT_COOLDOWN_AFTER_RETURN_MS = 520
+const SWIPE_ENTER_THRESHOLD_PX = 38
+const SWIPE_EXIT_THRESHOLD_PX = 56
+const AXIS_DOMINANCE_RATIO = 1.25
 
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 let b64Table = null
@@ -156,23 +237,26 @@ let lyricSongId = ''
 let lyricLines = []
 
 let touchActive = false
+let gestureConsumed = false
 let touchStartX = 0
 let touchStartY = 0
 let lastTouchX = 0
 let lastTouchY = 0
+let enteredCoverTs = 0
+let transitionTimer = null
 let clockTickCounter = 0
 
-function readTouchPoint(evt, useChanged) {
-  if (!evt) return null
-  const primary = useChanged ? evt.changedTouches : evt.touches
-  const fallback = useChanged ? evt.touches : evt.changedTouches
-  const pt = (primary && primary[0]) || (fallback && fallback[0]) || null
-  if (!pt) return null
-  const x = pt.clientX !== undefined ? pt.clientX : (pt.pageX !== undefined ? pt.pageX : pt.offsetX)
-  const y = pt.clientY !== undefined ? pt.clientY : (pt.pageY !== undefined ? pt.pageY : pt.offsetY)
-  if (x === undefined && y === undefined) return null
-  return { x: Number(x) || 0, y: Number(y) || 0 }
-}
+let lyricParity = false
+let prevParity = false
+let playParity = false
+let nextParity = false
+let likeParity = false
+let seekBackParity = false
+let seekFwdParity = false
+let volDownParity = false
+let volUpParity = false
+let syncParity = false
+let btnResetTimers = {}
 
 function formatClockNow() {
   const now = new Date()
@@ -186,6 +270,18 @@ function sanitizeHexColor(raw) {
     return raw
   }
   return DEFAULT_BG_COLOR
+}
+
+function readTouchPoint(evt, useChanged) {
+  if (!evt) return null
+  const primary = useChanged ? evt.changedTouches : evt.touches
+  const fallback = useChanged ? evt.touches : evt.changedTouches
+  const pt = (primary && primary[0]) || (fallback && fallback[0]) || null
+  if (!pt) return null
+  const x = pt.clientX !== undefined ? pt.clientX : (pt.pageX !== undefined ? pt.pageX : pt.offsetX)
+  const y = pt.clientY !== undefined ? pt.clientY : (pt.pageY !== undefined ? pt.pageY : pt.offsetY)
+  if (x === undefined && y === undefined) return null
+  return { x: Number(x) || 0, y: Number(y) || 0 }
 }
 
 function decodeBase64ToBytes(base64) {
@@ -230,14 +326,12 @@ function decodeBase64ToBytes(base64) {
 
 function hasValidImageHeader(bytes) {
   if (!bytes || bytes.length < 8) return ''
-  // PNG: 89 50 4E 47 0D 0A 1A 0A
   if (
     bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
     bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
   ) {
     return 'png'
   }
-  // JPEG: FF D8
   if (bytes[0] === 0xff && bytes[1] === 0xd8) {
     return 'jpg'
   }
@@ -270,7 +364,6 @@ function writeFileChunk(uri, bytes, append) {
             if (settled) return
             settled = true
             clearTimeout(timer)
-            // First chunk fallback: some Vela firmware expects ArrayBuffer instead of Uint8Array
             if (allowFallback && !append) {
               sendWrite(!rawBuf, false)
               return
@@ -326,7 +419,34 @@ function cleanupOldCoverFiles(keepUri) {
 
 export default {
   private: {
+    // Navigation & animation state
     viewMode: 'cover',
+    headerTitle: 'BandLyric',
+    isTransitioning: false,
+    showCoverLayer: true,
+    showLyricsLayer: false,
+    showMoreLayer: false,
+    coverAnimClass: '',
+    lyricsAnimClass: '',
+    moreAnimClass: '',
+    sharedPlayActive: false,
+    sharedPlayAnimClass: '',
+    showCoverPlayBtn: true,
+    showLyricsPlayBtn: false,
+
+    // Micro-interaction animation classes
+    lyricLineAnim: '',
+    prevBtnAnim: '',
+    playBtnAnim: '',
+    nextBtnAnim: '',
+    likeBtnAnim: '',
+    seekBackAnim: '',
+    seekFwdAnim: '',
+    volDownAnim: '',
+    volUpAnim: '',
+    syncBtnAnim: '',
+
+    // App data state
     bgColor: DEFAULT_BG_COLOR,
     clockText: '0:00',
     connected: false,
@@ -351,6 +471,7 @@ export default {
     posText: '00:00',
     durText: '00:00',
     volumePct: -1,
+    volumeBarPct: 0,
     volumeText: '--',
     toastText: '',
     tickTimer: null,
@@ -359,6 +480,7 @@ export default {
 
   onInit() {
     this.clockText = formatClockNow()
+    enteredCoverTs = Date.now()
     cleanupOldCoverFiles('')
     this.initInterconnect()
     this.startTicker()
@@ -375,10 +497,14 @@ export default {
   },
 
   onBackPress() {
-    if (this.viewMode === 'lyrics') {
-      this.viewMode = 'cover'
+    if (this.isTransitioning) {
       return true
     }
+    if (this.viewMode === 'lyrics' || this.viewMode === 'more') {
+      this.transitionTo('cover')
+      return true
+    }
+    // On cover view: return false so system handles back/exit
     return false
   },
 
@@ -391,6 +517,14 @@ export default {
       clearTimeout(this.toastTimer)
       this.toastTimer = null
     }
+    if (transitionTimer) {
+      clearTimeout(transitionTimer)
+      transitionTimer = null
+    }
+    for (const k in btnResetTimers) {
+      if (btnResetTimers[k]) clearTimeout(btnResetTimers[k])
+    }
+    btnResetTimers = {}
     try {
       brightness.setKeepScreenOn({ keepScreenOn: false })
     } catch (e) {
@@ -398,12 +532,39 @@ export default {
     }
   },
 
+  // -------------------- Spatial Navigation & Shared-Element Transitions --------------------
+
+  updateHeaderTitle(mode) {
+    if (mode === 'lyrics') {
+      this.headerTitle = this.title || '歌词'
+    } else if (mode === 'more') {
+      this.headerTitle = '更多'
+    } else {
+      this.headerTitle = 'BandLyric'
+    }
+  },
+
+  resetTouchState() {
+    touchActive = false
+    gestureConsumed = true
+    touchStartX = 0
+    touchStartY = 0
+    lastTouchX = 0
+    lastTouchY = 0
+  },
+
   onHeaderBack() {
+    if (this.isTransitioning) return
     this.haptic()
-    if (this.viewMode === 'lyrics') {
-      this.viewMode = 'cover'
+    if (this.viewMode === 'lyrics' || this.viewMode === 'more') {
+      this.transitionTo('cover')
       return
     }
+    this.exitApp()
+  },
+
+  exitApp() {
+    this.resetTouchState()
     try {
       app.terminate()
     } catch (e) {
@@ -411,32 +572,142 @@ export default {
     }
   },
 
-  openLyrics() {
-    touchActive = false
+  onTapCoverHero() {
+    if (this.isTransitioning || this.viewMode !== 'cover') return
+    this.transitionTo('lyrics')
+  },
+
+  transitionTo(target) {
+    const from = this.viewMode
+    if (this.isTransitioning || from === target) return
+
+    this.resetTouchState()
+    this.isTransitioning = true
     this.haptic()
-    this.viewMode = 'lyrics'
+    this.updateHeaderTitle(target)
+
+    if (from === 'cover' && target === 'lyrics') {
+      this.showCoverLayer = true
+      this.showLyricsLayer = true
+      this.showMoreLayer = false
+      this.coverAnimClass = 'anim-exit-left'
+      this.lyricsAnimClass = 'anim-enter-right'
+      // Activate single shared-element Play/Pause button morphing from center -> left
+      this.showCoverPlayBtn = false
+      this.showLyricsPlayBtn = false
+      this.sharedPlayActive = true
+      this.sharedPlayAnimClass = 'shared-play-to-lyrics'
+    } else if (from === 'lyrics' && target === 'cover') {
+      this.showCoverLayer = true
+      this.showLyricsLayer = true
+      this.showMoreLayer = false
+      this.coverAnimClass = 'anim-enter-left'
+      this.lyricsAnimClass = 'anim-exit-right'
+      // Reverse shared-element Play/Pause morph from left -> center
+      this.showCoverPlayBtn = false
+      this.showLyricsPlayBtn = false
+      this.sharedPlayActive = true
+      this.sharedPlayAnimClass = 'shared-play-to-cover'
+    } else if (from === 'cover' && target === 'more') {
+      this.showCoverLayer = true
+      this.showLyricsLayer = false
+      this.showMoreLayer = true
+      this.coverAnimClass = 'anim-exit-top'
+      this.lyricsAnimClass = ''
+      this.moreAnimClass = 'anim-enter-bottom'
+      this.sharedPlayActive = false
+      this.showCoverPlayBtn = true
+      this.showLyricsPlayBtn = false
+    } else if (from === 'more' && target === 'cover') {
+      this.showCoverLayer = true
+      this.showLyricsLayer = false
+      this.showMoreLayer = true
+      this.coverAnimClass = 'anim-enter-top'
+      this.lyricsAnimClass = ''
+      this.moreAnimClass = 'anim-exit-bottom'
+      this.sharedPlayActive = false
+      this.showCoverPlayBtn = true
+      this.showLyricsPlayBtn = false
+    } else {
+      // Safety fallback
+      this.settleView(target)
+      return
+    }
+
+    if (transitionTimer) clearTimeout(transitionTimer)
+    transitionTimer = setTimeout(() => {
+      transitionTimer = null
+      this.settleView(target)
+    }, TRANSITION_MS)
   },
 
-  closeLyrics() {
-    touchActive = false
-    if (this.viewMode !== 'cover') {
-      this.haptic()
-      this.viewMode = 'cover'
+  settleView(target) {
+    this.viewMode = target
+    this.updateHeaderTitle(target)
+    this.showCoverLayer = target === 'cover'
+    this.showLyricsLayer = target === 'lyrics'
+    this.showMoreLayer = target === 'more'
+    this.coverAnimClass = ''
+    this.lyricsAnimClass = ''
+    this.moreAnimClass = ''
+    this.sharedPlayActive = false
+    this.sharedPlayAnimClass = ''
+    this.showCoverPlayBtn = target === 'cover'
+    this.showLyricsPlayBtn = target === 'lyrics'
+    this.isTransitioning = false
+    if (target === 'cover') {
+      // Cooldown protects against immediate accidental exit right after returning from lyrics
+      enteredCoverTs = Date.now()
     }
   },
 
-  onLyricSwipe(evt) {
-    if (this.viewMode !== 'lyrics') return
-    if (evt && evt.direction === 'left') {
-      this.closeLyrics()
+  // -------------------- Natural Physical Swipe Gesture Handling --------------------
+
+  dispatchSwipeDirection(dir, isStrictExitSwipe) {
+    if (this.isTransitioning || gestureConsumed) return
+
+    if (this.viewMode === 'cover') {
+      if (dir === 'left') {
+        // Finger moves right -> left: pull right-side Lyrics view into screen
+        this.transitionTo('lyrics')
+      } else if (dir === 'up') {
+        // Finger moves bottom -> top: pull bottom More view into screen
+        this.transitionTo('more')
+      } else if (dir === 'right') {
+        // Finger moves left -> right: exit app (guarded by cooldown + stricter threshold)
+        const sinceEnteredCover = Date.now() - enteredCoverTs
+        if (sinceEnteredCover < EXIT_COOLDOWN_AFTER_RETURN_MS) {
+          return
+        }
+        if (isStrictExitSwipe) {
+          this.exitApp()
+        }
+      }
+    } else if (this.viewMode === 'lyrics') {
+      if (dir === 'right') {
+        // Finger moves left -> right: pull left-side Cover view back into screen
+        this.transitionTo('cover')
+      }
+    } else if (this.viewMode === 'more') {
+      if (dir === 'down') {
+        // Finger moves top -> bottom: pull top-side Cover view back into screen
+        this.transitionTo('cover')
+      }
     }
   },
 
-  onLyricTouchStart(evt) {
-    if (this.viewMode !== 'lyrics') return
+  onGestureSwipe(evt) {
+    if (!evt || !evt.direction) return
+    // Guard against exit right after returning to cover via native swipe event
+    this.dispatchSwipeDirection(evt.direction, true)
+  },
+
+  onGestureTouchStart(evt) {
+    if (this.isTransitioning) return
     const pt = readTouchPoint(evt, false)
     if (pt) {
       touchActive = true
+      gestureConsumed = false
       touchStartX = pt.x
       touchStartY = pt.y
       lastTouchX = pt.x
@@ -444,8 +715,8 @@ export default {
     }
   },
 
-  onLyricTouchMove(evt) {
-    if (!touchActive || this.viewMode !== 'lyrics') return
+  onGestureTouchMove(evt) {
+    if (!touchActive || this.isTransitioning) return
     const pt = readTouchPoint(evt, false)
     if (pt) {
       lastTouchX = pt.x
@@ -453,19 +724,53 @@ export default {
     }
   },
 
-  onLyricTouchEnd(evt) {
-    if (!touchActive || this.viewMode !== 'lyrics') return
+  onGestureTouchEnd(evt) {
+    if (!touchActive) return
     touchActive = false
+    if (this.isTransitioning || gestureConsumed) return
+
     const pt = readTouchPoint(evt, true)
     const endX = pt ? pt.x : lastTouchX
     const endY = pt ? pt.y : lastTouchY
     const dx = endX - touchStartX
     const dy = endY - touchStartY
-    // Swipe left (right-to-left) returns to cover view
-    if (dx <= -32 && Math.abs(dx) > Math.abs(dy) * 0.9) {
-      this.closeLyrics()
+    const absX = Math.abs(dx)
+    const absY = Math.abs(dy)
+
+    // Strict axis dominance avoids diagonal mis-triggers
+    if (absX >= absY * AXIS_DOMINANCE_RATIO) {
+      if (dx <= -SWIPE_ENTER_THRESHOLD_PX) {
+        this.dispatchSwipeDirection('left', false)
+      } else if (dx >= SWIPE_ENTER_THRESHOLD_PX) {
+        this.dispatchSwipeDirection('right', dx >= SWIPE_EXIT_THRESHOLD_PX)
+      }
+    } else if (absY >= absX * AXIS_DOMINANCE_RATIO) {
+      if (dy <= -SWIPE_ENTER_THRESHOLD_PX) {
+        this.dispatchSwipeDirection('up', false)
+      } else if (dy >= SWIPE_ENTER_THRESHOLD_PX) {
+        this.dispatchSwipeDirection('down', false)
+      }
     }
   },
+
+  // -------------------- Micro-interaction Pulse Helpers --------------------
+
+  pulseButton(propName, parityFlagName, clsA, clsB, durationMs) {
+    const nextClass = parityFlagName ? clsA : clsB
+    this[propName] = nextClass
+    if (btnResetTimers[propName]) clearTimeout(btnResetTimers[propName])
+    btnResetTimers[propName] = setTimeout(() => {
+      this[propName] = ''
+      btnResetTimers[propName] = null
+    }, durationMs || 180)
+  },
+
+  triggerLyricLineAnim() {
+    lyricParity = !lyricParity
+    this.lyricLineAnim = lyricParity ? 'lyric-anim-a' : 'lyric-anim-b'
+  },
+
+  // -------------------- Interconnect & Media Protocol --------------------
 
   initInterconnect() {
     try {
@@ -610,6 +915,9 @@ export default {
     this.songId = data.songId || ''
     this.title = data.title || '未知歌曲'
     this.artist = data.artist || '未知歌手'
+    if (this.viewMode === 'lyrics') {
+      this.headerTitle = this.title
+    }
     this.durationMs = Number(data.durationMs) || 0
     this.positionMs = Number(data.positionMs) || 0
     this.anchorTs = Number(ts) || Date.now()
@@ -691,10 +999,6 @@ export default {
     lyricChunks = []
   },
 
-  /**
-   * Streams incoming Base64 chunks to an internal://cache file via @system.file.writeArrayBuffer.
-   * Never uses data:image/...;base64,... URIs (which freeze Xiaomi Band 9 Pro's Vela image renderer).
-   */
   onCoverChunk(data) {
     if (!data || !data.songId || data.songId !== this.songId) {
       return
@@ -833,7 +1137,12 @@ export default {
     }
     this.anchorTs = Number(ts) || Date.now()
     if (typeof data.isLiked === 'boolean') {
+      const becameLiked = !this.isLiked && data.isLiked
       this.isLiked = data.isLiked
+      if (becameLiked) {
+        likeParity = !likeParity
+        this.pulseButton('likeBtnAnim', likeParity, 'heart-pop-a', 'heart-pop-b', 280)
+      }
     }
     if (typeof data.canLike === 'boolean') {
       this.canLike = data.canLike
@@ -848,6 +1157,7 @@ export default {
   updateVolume(pct) {
     const clamped = Math.min(100, Math.max(0, Math.round(pct)))
     this.volumePct = clamped
+    this.volumeBarPct = clamped
     this.volumeText = clamped + '%'
   },
 
@@ -863,7 +1173,12 @@ export default {
       return
     }
     if (typeof data.isLiked === 'boolean') {
+      const becameLiked = !this.isLiked && data.isLiked
       this.isLiked = data.isLiked
+      if (becameLiked) {
+        likeParity = !likeParity
+        this.pulseButton('likeBtnAnim', likeParity, 'heart-pop-a', 'heart-pop-b', 280)
+      }
     }
     if (data.message) {
       this.showToast(data.message)
@@ -932,15 +1247,26 @@ export default {
       this.nextLine = lyricLines.length > 1 ? (lyricLines[1].text || '') : ''
       this.next2Line = lyricLines.length > 2 ? (lyricLines[2].text || '') : ''
     }
+    if (this.viewMode === 'lyrics') {
+      this.triggerLyricLineAnim()
+    }
   },
 
+  // -------------------- Media Controls --------------------
+
   onPrev() {
+    if (this.isTransitioning) return
     this.haptic()
+    prevParity = !prevParity
+    this.pulseButton('prevBtnAnim', prevParity, 'btn-press-a', 'btn-press-b', 180)
     this.sendCommand('prev', null, true)
   },
 
   onPlayPause() {
+    if (this.isTransitioning) return
     this.haptic()
+    playParity = !playParity
+    this.pulseButton('playBtnAnim', playParity, 'btn-press-a', 'btn-press-b', 180)
     const prevPlaying = this.isPlaying
     this.isPlaying = !prevPlaying
     this.anchorTs = Date.now()
@@ -950,17 +1276,26 @@ export default {
   },
 
   onNext() {
+    if (this.isTransitioning) return
     this.haptic()
+    nextParity = !nextParity
+    this.pulseButton('nextBtnAnim', nextParity, 'btn-press-a', 'btn-press-b', 180)
     this.sendCommand('next', null, true)
   },
 
   onToggleLike() {
+    if (this.isTransitioning) return
     this.haptic()
+    likeParity = !likeParity
+    this.pulseButton('likeBtnAnim', likeParity, 'heart-pop-a', 'heart-pop-b', 280)
     this.sendCommand('toggle_like', null, true)
   },
 
   onSeekBack() {
+    if (this.isTransitioning) return
     this.haptic()
+    seekBackParity = !seekBackParity
+    this.pulseButton('seekBackAnim', seekBackParity, 'btn-press-a', 'btn-press-b', 180)
     this.positionMs = Math.max(0, this.positionMs - 15000)
     this.anchorTs = Date.now()
     this.updateProgressUI()
@@ -969,7 +1304,10 @@ export default {
   },
 
   onSeekForward() {
+    if (this.isTransitioning) return
     this.haptic()
+    seekFwdParity = !seekFwdParity
+    this.pulseButton('seekFwdAnim', seekFwdParity, 'btn-press-a', 'btn-press-b', 180)
     const nextPos = this.positionMs + 15000
     this.positionMs = this.durationMs > 0 ? Math.min(this.durationMs, nextPos) : nextPos
     this.anchorTs = Date.now()
@@ -979,17 +1317,26 @@ export default {
   },
 
   onVolumeDown() {
+    if (this.isTransitioning) return
     this.haptic()
+    volDownParity = !volDownParity
+    this.pulseButton('volDownAnim', volDownParity, 'btn-press-a', 'btn-press-b', 180)
     this.sendCommand('volume_down', null, true)
   },
 
   onVolumeUp() {
+    if (this.isTransitioning) return
     this.haptic()
+    volUpParity = !volUpParity
+    this.pulseButton('volUpAnim', volUpParity, 'btn-press-a', 'btn-press-b', 180)
     this.sendCommand('volume_up', null, true)
   },
 
   onRequestSync() {
+    if (this.isTransitioning) return
     this.haptic()
+    syncParity = !syncParity
+    this.pulseButton('syncBtnAnim', syncParity, 'btn-press-a', 'btn-press-b', 180)
     this.showToast('正在同步…')
     this.sendCommand('request_sync', null, true)
   }
@@ -1005,6 +1352,7 @@ export default {
 }
 
 .header {
+  width: 336px;
   height: 52px;
   flex-direction: row;
   justify-content: space-between;
@@ -1061,16 +1409,25 @@ export default {
   color: #ffffff;
 }
 
-.view-container {
-  flex: 1;
-  flex-direction: column;
-  justify-content: space-between;
+.body-stack {
+  width: 336px;
+  height: 428px;
 }
 
-/* ---------- View 1: Cover View ---------- */
+.layer {
+  position: absolute;
+  left: 0px;
+  top: 0px;
+  width: 336px;
+  height: 428px;
+  flex-direction: column;
+}
+
+/* ==================== VIEW 1: COVER ==================== */
 
 .cover-hero {
-  flex: 1;
+  width: 336px;
+  height: 320px;
   flex-direction: column;
   justify-content: center;
   align-items: center;
@@ -1129,14 +1486,17 @@ export default {
   text-overflow: ellipsis;
 }
 
-.cover-controls {
-  height: 98px;
+.cover-controls-bar {
+  position: absolute;
+  left: 0px;
+  top: 326px;
+  width: 336px;
+  height: 84px;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
   padding-left: 16px;
   padding-right: 16px;
-  padding-bottom: 18px;
 }
 
 .pill-btn {
@@ -1153,12 +1513,33 @@ export default {
   height: 28px;
 }
 
-.play-ring-stack {
+.play-slot-spacer {
   width: 84px;
   height: 84px;
 }
 
-.play-arc {
+.cover-play-pos {
+  position: absolute;
+  left: 126px;
+  top: 326px;
+  width: 84px;
+  height: 84px;
+}
+
+.shared-play-wrap {
+  position: absolute;
+  left: 126px;
+  top: 326px;
+  width: 84px;
+  height: 84px;
+}
+
+.play-ring-lg {
+  width: 84px;
+  height: 84px;
+}
+
+.play-arc-lg {
   width: 84px;
   height: 84px;
   center-x: 42px;
@@ -1171,14 +1552,14 @@ export default {
   color: #ffffff;
 }
 
-.play-inner-wrap {
+.play-inner-wrap-lg {
   width: 84px;
   height: 84px;
   justify-content: center;
   align-items: center;
 }
 
-.play-inner-btn {
+.play-inner-btn-lg {
   width: 68px;
   height: 68px;
   border-radius: 34px;
@@ -1187,32 +1568,49 @@ export default {
   align-items: center;
 }
 
-.play-icon {
+.play-icon-lg {
   width: 30px;
   height: 30px;
 }
 
-.play-icon-play {
-  width: 30px;
-  height: 30px;
-}
-
-/* ---------- View 2: Lyrics View ---------- */
-
-.lyric-area {
-  flex: 1;
-  flex-direction: column;
+.more-cue-wrap {
+  position: absolute;
+  left: 0px;
+  top: 416px;
+  width: 336px;
+  height: 10px;
   justify-content: center;
   align-items: center;
+}
+
+.more-cue-pill {
+  width: 32px;
+  height: 4px;
+  border-radius: 2px;
+  background-color: rgba(255, 255, 255, 0.24);
+}
+
+/* ==================== VIEW 2: LYRICS (LEFT-ALIGNED) ==================== */
+
+.lyric-area {
+  position: absolute;
+  left: 0px;
+  top: 0px;
+  width: 336px;
+  height: 322px;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
   padding-left: 18px;
   padding-right: 18px;
+  padding-top: 6px;
 }
 
 .lyric-far {
-  width: 298px;
+  width: 300px;
   font-size: 16px;
-  color: rgba(255, 255, 255, 0.26);
-  text-align: center;
+  color: rgba(255, 255, 255, 0.24);
+  text-align: left;
   lines: 1;
   text-overflow: ellipsis;
   margin-top: 6px;
@@ -1220,124 +1618,248 @@ export default {
 }
 
 .lyric-near {
-  width: 298px;
-  font-size: 19px;
-  color: rgba(255, 255, 255, 0.50);
-  text-align: center;
+  width: 300px;
+  font-size: 20px;
+  color: rgba(255, 255, 255, 0.48);
+  text-align: left;
   lines: 1;
   text-overflow: ellipsis;
-  margin-top: 6px;
-  margin-bottom: 6px;
+  margin-top: 7px;
+  margin-bottom: 7px;
 }
 
 .lyric-curr {
-  width: 298px;
-  font-size: 26px;
+  width: 300px;
+  font-size: 28px;
   font-weight: bold;
   color: #ffffff;
-  text-align: center;
+  text-align: left;
   lines: 2;
   text-overflow: ellipsis;
   margin-top: 8px;
 }
 
 .lyric-trans {
-  width: 298px;
-  font-size: 17px;
-  color: rgba(255, 255, 255, 0.72);
-  text-align: center;
+  width: 300px;
+  font-size: 18px;
+  color: rgba(255, 255, 255, 0.74);
+  text-align: left;
   lines: 1;
   text-overflow: ellipsis;
   margin-top: 6px;
   margin-bottom: 4px;
 }
 
-.swipe-hint {
-  margin-top: 10px;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.34);
-  text-align: center;
+.lyrics-play-pos {
+  position: absolute;
+  left: 18px;
+  top: 334px;
+  width: 68px;
+  height: 68px;
 }
 
-.progress-section {
-  flex-direction: column;
-  padding-left: 18px;
-  padding-right: 18px;
-  margin-bottom: 10px;
+.play-ring-sm {
+  width: 68px;
+  height: 68px;
 }
 
-.progress-track {
-  width: 300px;
-  height: 5px;
-  border-radius: 3px;
-  background-color: rgba(255, 255, 255, 0.22);
+.play-arc-sm {
+  width: 68px;
+  height: 68px;
+  center-x: 34px;
+  center-y: 34px;
+  radius: 31px;
+  stroke-width: 3px;
+  start-angle: 0deg;
+  total-angle: 360deg;
+  layer-color: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
 }
 
-.progress-fill {
-  height: 5px;
-  border-radius: 3px;
-  background-color: #ffffff;
-}
-
-.time-row {
-  flex-direction: row;
-  justify-content: space-between;
-  margin-top: 4px;
-}
-
-.time-tap {
-  padding-top: 4px;
-  padding-bottom: 4px;
-}
-
-.time-text {
-  font-size: 14px;
-  color: rgba(255, 255, 255, 0.68);
-}
-
-.lyric-utils {
-  height: 62px;
-  flex-direction: row;
-  justify-content: space-between;
+.play-inner-wrap-sm {
+  width: 68px;
+  height: 68px;
+  justify-content: center;
   align-items: center;
-  padding-left: 14px;
-  padding-right: 14px;
-  padding-bottom: 14px;
 }
 
-.util-btn {
-  width: 52px;
-  height: 46px;
-  border-radius: 23px;
+.play-inner-btn-sm {
+  width: 55px;
+  height: 55px;
+  border-radius: 28px;
   background-color: rgba(255, 255, 255, 0.16);
   justify-content: center;
   align-items: center;
 }
 
-.util-liked {
-  background-color: rgba(255, 77, 109, 0.32);
-}
-
-.util-icon-like {
+.play-icon-sm {
   width: 24px;
   height: 24px;
 }
 
-.util-icon {
-  width: 22px;
-  height: 22px;
+.lyrics-like-pos {
+  position: absolute;
+  right: 18px;
+  top: 334px;
+  width: 68px;
+  height: 68px;
 }
 
-.vol-text {
-  font-size: 16px;
-  color: rgba(255, 255, 255, 0.85);
-  text-align: center;
-  width: 48px;
+.like-btn {
+  width: 68px;
+  height: 68px;
+  border-radius: 34px;
+  background-color: rgba(255, 255, 255, 0.16);
+  justify-content: center;
+  align-items: center;
 }
+
+.like-btn-active {
+  background-color: rgba(255, 77, 109, 0.32);
+}
+
+.like-icon {
+  width: 30px;
+  height: 30px;
+}
+
+/* ==================== VIEW 3: MORE ==================== */
+
+.more-content {
+  width: 336px;
+  height: 428px;
+  flex-direction: column;
+  justify-content: space-between;
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-top: 14px;
+  padding-bottom: 18px;
+}
+
+.more-card {
+  width: 304px;
+  border-radius: 22px;
+  background-color: rgba(255, 255, 255, 0.10);
+  flex-direction: column;
+  padding: 16px 18px 16px 18px;
+}
+
+.card-head {
+  width: 268px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.card-label {
+  font-size: 18px;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.card-value {
+  font-size: 16px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.more-progress-track {
+  width: 268px;
+  height: 8px;
+  border-radius: 4px;
+  background-color: rgba(255, 255, 255, 0.22);
+  margin-bottom: 14px;
+}
+
+.more-progress-fill {
+  height: 8px;
+  border-radius: 4px;
+  background-color: #ffffff;
+}
+
+.seek-row {
+  width: 268px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.seek-btn {
+  width: 126px;
+  height: 48px;
+  border-radius: 24px;
+  background-color: rgba(255, 255, 255, 0.16);
+  justify-content: center;
+  align-items: center;
+}
+
+.seek-text {
+  font-size: 18px;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.vol-row {
+  width: 268px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.vol-btn {
+  width: 64px;
+  height: 48px;
+  border-radius: 24px;
+  background-color: rgba(255, 255, 255, 0.16);
+  justify-content: center;
+  align-items: center;
+}
+
+.vol-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.vol-track {
+  width: 116px;
+  height: 8px;
+  border-radius: 4px;
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+.vol-fill {
+  height: 8px;
+  border-radius: 4px;
+  background-color: #ffffff;
+}
+
+.sync-pill {
+  width: 304px;
+  height: 54px;
+  border-radius: 27px;
+  background-color: rgba(255, 255, 255, 0.14);
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+}
+
+.sync-icon {
+  width: 22px;
+  height: 22px;
+  margin-right: 10px;
+}
+
+.sync-text {
+  font-size: 18px;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+/* ==================== TOAST ==================== */
 
 .toast {
   position: fixed;
-  bottom: 108px;
+  bottom: 114px;
   left: 68px;
   width: 200px;
   padding: 8px 14px;
@@ -1346,5 +1868,203 @@ export default {
   color: #ffffff;
   font-size: 16px;
   text-align: center;
+}
+
+/* ==================== VELA KEYFRAME ANIMATIONS (explicit 0% & 100%, transform + opacity only) ==================== */
+
+.anim-enter-right {
+  animation-name: slideEnterRight;
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-iteration-count: 1;
+}
+
+.anim-exit-left {
+  animation-name: slideExitLeft;
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-iteration-count: 1;
+}
+
+.anim-enter-left {
+  animation-name: slideEnterLeft;
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-iteration-count: 1;
+}
+
+.anim-exit-right {
+  animation-name: slideExitRight;
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-iteration-count: 1;
+}
+
+.anim-enter-bottom {
+  animation-name: slideEnterBottom;
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-iteration-count: 1;
+}
+
+.anim-exit-top {
+  animation-name: slideExitTop;
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-iteration-count: 1;
+}
+
+.anim-enter-top {
+  animation-name: slideEnterTop;
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-iteration-count: 1;
+}
+
+.anim-exit-bottom {
+  animation-name: slideExitBottom;
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-iteration-count: 1;
+}
+
+.shared-play-to-lyrics {
+  animation-name: playMorphToLyrics;
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-iteration-count: 1;
+}
+
+.shared-play-to-cover {
+  animation-name: playMorphToCover;
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-iteration-count: 1;
+}
+
+.lyric-anim-a {
+  animation-name: lyricRiseA;
+  animation-duration: 230ms;
+  animation-timing-function: ease-out;
+  animation-iteration-count: 1;
+}
+
+.lyric-anim-b {
+  animation-name: lyricRiseB;
+  animation-duration: 230ms;
+  animation-timing-function: ease-out;
+  animation-iteration-count: 1;
+}
+
+.btn-press-a {
+  animation-name: btnPressA;
+  animation-duration: 160ms;
+  animation-timing-function: ease-out;
+  animation-iteration-count: 1;
+}
+
+.btn-press-b {
+  animation-name: btnPressB;
+  animation-duration: 160ms;
+  animation-timing-function: ease-out;
+  animation-iteration-count: 1;
+}
+
+.heart-pop-a {
+  animation-name: heartPopA;
+  animation-duration: 260ms;
+  animation-timing-function: ease-out;
+  animation-iteration-count: 1;
+}
+
+.heart-pop-b {
+  animation-name: heartPopB;
+  animation-duration: 260ms;
+  animation-timing-function: ease-out;
+  animation-iteration-count: 1;
+}
+
+@keyframes slideEnterRight {
+  0% { transform: translateX(336px); opacity: 0.4; }
+  100% { transform: translateX(0px); opacity: 1; }
+}
+
+@keyframes slideExitLeft {
+  0% { transform: translateX(0px); opacity: 1; }
+  100% { transform: translateX(-336px); opacity: 0.4; }
+}
+
+@keyframes slideEnterLeft {
+  0% { transform: translateX(-336px); opacity: 0.4; }
+  100% { transform: translateX(0px); opacity: 1; }
+}
+
+@keyframes slideExitRight {
+  0% { transform: translateX(0px); opacity: 1; }
+  100% { transform: translateX(336px); opacity: 0.4; }
+}
+
+@keyframes slideEnterBottom {
+  0% { transform: translateY(428px); opacity: 0.4; }
+  100% { transform: translateY(0px); opacity: 1; }
+}
+
+@keyframes slideExitTop {
+  0% { transform: translateY(0px); opacity: 1; }
+  100% { transform: translateY(-428px); opacity: 0.4; }
+}
+
+@keyframes slideEnterTop {
+  0% { transform: translateY(-428px); opacity: 0.4; }
+  100% { transform: translateY(0px); opacity: 1; }
+}
+
+@keyframes slideExitBottom {
+  0% { transform: translateY(0px); opacity: 1; }
+  100% { transform: translateY(428px); opacity: 0.4; }
+}
+
+@keyframes playMorphToLyrics {
+  0% { transform: translateX(0px) scale(1); opacity: 1; }
+  100% { transform: translateX(-116px) scale(0.81); opacity: 1; }
+}
+
+@keyframes playMorphToCover {
+  0% { transform: translateX(-116px) scale(0.81); opacity: 1; }
+  100% { transform: translateX(0px) scale(1); opacity: 1; }
+}
+
+@keyframes lyricRiseA {
+  0% { transform: translateY(8px); opacity: 0.35; }
+  100% { transform: translateY(0px); opacity: 1; }
+}
+
+@keyframes lyricRiseB {
+  0% { transform: translateY(8px); opacity: 0.35; }
+  100% { transform: translateY(0px); opacity: 1; }
+}
+
+@keyframes btnPressA {
+  0% { transform: scale(1); }
+  45% { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+
+@keyframes btnPressB {
+  0% { transform: scale(1); }
+  45% { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+
+@keyframes heartPopA {
+  0% { transform: scale(0.86); }
+  45% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+@keyframes heartPopB {
+  0% { transform: scale(0.86); }
+  45% { transform: scale(1.18); }
+  100% { transform: scale(1); }
 }
 </style>
