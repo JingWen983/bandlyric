@@ -1,8 +1,8 @@
 {
   "package": "com.bandlyric.app",
   "name": "BandLyric",
-  "versionName": "1.2.0",
-  "versionCode": 30,
+  "versionName": "1.3.0",
+  "versionCode": 31,
   "minPlatformVersion": 1000,
   "icon": "/common/logo.png",
   "deviceTypeList": [
@@ -23,6 +23,9 @@
     },
     {
       "name": "system.brightness"
+    },
+    {
+      "name": "system.device"
     }
   ],
   "config": {

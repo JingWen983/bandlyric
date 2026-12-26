@@ -1,14 +1,14 @@
 <template>
   <div
-    class="page"
-    style="background-color: {{bgColor}};"
+    class="page {{tierClass}}"
+    style="background-color: {{bgColor}}; height: {{screenHeightPx}}px;"
     @swipe="onGestureSwipe"
     @touchstart="onGestureTouchStart"
     @touchmove="onGestureTouchMove"
     @touchend="onGestureTouchEnd"
   >
-    <!-- Persistent Top Header (52px) -->
-    <div class="header" style="background-color: {{bgColor}};">
+    <!-- Persistent Top Header (single row on Pro/Watch, 2-row centered on narrow pill bands) -->
+    <div if="{{!isPill}}" class="header" style="background-color: {{bgColor}}; height: {{headerHeightPx}}px;">
       <div class="header-left" onclick="onHeaderBack">
         <image class="back-icon" src="/common/icons/back.png"></image>
         <text class="header-title">{{headerTitle}}</text>
@@ -19,24 +19,35 @@
       </div>
     </div>
 
-    <!-- Viewport stack (336x428) with explicit bgColor everywhere, zero opacity keyframes, zero position: absolute/fixed -->
-    <stack class="viewport-stack" style="background-color: {{bgColor}};">
+    <div if="{{isPill}}" class="header-pill" style="background-color: {{bgColor}}; height: {{headerHeightPx}}px;">
+      <div class="pill-clock-row">
+        <div class="status-dot {{connected ? 'dot-on' : 'dot-off'}}"></div>
+        <text class="pill-clock-text">{{clockText}}</text>
+      </div>
+      <div class="pill-title-row" onclick="onHeaderBack">
+        <image class="back-icon-pill" src="/common/icons/back.png"></image>
+        <text class="pill-header-title">{{headerTitle}}</text>
+      </div>
+    </div>
+
+    <!-- Viewport stack with dynamic height and explicit bgColor everywhere (zero opacity keyframes, zero position: absolute/fixed) -->
+    <stack class="viewport-stack" style="background-color: {{bgColor}}; height: {{viewportHeightPx}}px;">
       <!-- Layer 1: Cover (left, 0px) | Lyrics (right, 336px) -->
       <div
         class="stage-top-row"
-        style="background-color: {{bgColor}}; visibility: {{showTopRow ? 'visible' : 'hidden'}}; transform: {{rowTransform}};"
+        style="background-color: {{bgColor}}; height: {{viewportHeightPx}}px; visibility: {{showTopRow ? 'visible' : 'hidden'}}; transform: {{rowTransform}};"
       >
         <!-- ==================== VIEW 1: COVER (ORIGIN) ==================== -->
         <div
           class="view-panel"
-          style="background-color: {{bgColor}};"
+          style="background-color: {{bgColor}}; height: {{viewportHeightPx}}px;"
           @swipe="onGestureSwipe"
           @touchstart="onGestureTouchStart"
           @touchmove="onGestureTouchMove"
           @touchend="onGestureTouchEnd"
         >
-          <div class="cover-body" style="background-color: {{bgColor}};">
-            <div class="cover-hero" onclick="onTapCoverHero">
+          <div class="cover-body" style="background-color: {{bgColor}}; height: {{viewportHeightPx}}px;">
+            <div class="cover-hero" style="height: {{coverHeroHeightPx}}px;" onclick="onTapCoverHero">
               <div class="cover-wrap">
                 <image if="{{coverUri}}" class="cover-img" src="{{coverUri}}"></image>
                 <div if="{{!coverUri}}" class="cover-placeholder">
@@ -47,7 +58,8 @@
               <text class="cover-artist">{{artist}}</text>
             </div>
 
-            <div class="cover-controls-bar">
+            <!-- Standard 1-row controls for Band Pro / Redmi Watch -->
+            <div if="{{!isPill}}" class="cover-controls-bar">
               <div class="pill-btn {{prevBtnPressed ? 'btn-pressed' : ''}}" onclick="onPrev">
                 <image class="pill-icon {{prevIconAnim}}" src="/common/icons/prev.png"></image>
               </div>
@@ -69,6 +81,29 @@
               </div>
             </div>
 
+            <!-- Ergonomic 2-row controls for narrow capsule bands (Band 9 / 10 / 11) -->
+            <div if="{{isPill}}" class="cover-controls-pill">
+              <div class="pill-play-row">
+                <stack class="play-ring-pill">
+                  <progress type="arc" class="play-arc-pill" percent="{{progressPercent}}"></progress>
+                  <div class="play-inner-wrap-pill">
+                    <div class="play-inner-btn-pill {{playBtnPressed ? 'btn-pressed' : ''}}" onclick="onPlayPause">
+                      <image if="{{isPlaying}}" class="play-icon-pill {{playIconAnim}}" src="/common/icons/pause.png"></image>
+                      <image if="{{!isPlaying}}" class="play-icon-pill {{playIconAnim}}" src="/common/icons/play.png"></image>
+                    </div>
+                  </div>
+                </stack>
+              </div>
+              <div class="pill-skip-row">
+                <div class="skip-btn-pill {{prevBtnPressed ? 'btn-pressed' : ''}}" onclick="onPrev">
+                  <image class="skip-icon-pill {{prevIconAnim}}" src="/common/icons/prev.png"></image>
+                </div>
+                <div class="skip-btn-pill {{nextBtnPressed ? 'btn-pressed' : ''}}" onclick="onNext">
+                  <image class="skip-icon-pill {{nextIconAnim}}" src="/common/icons/next.png"></image>
+                </div>
+              </div>
+            </div>
+
             <!-- Subtle bottom pill hinting "More" page below -->
             <div class="more-cue-wrap">
               <div class="more-cue-pill"></div>
@@ -79,16 +114,16 @@
         <!-- ==================== VIEW 2: LYRICS (RIGHT OF COVER) ==================== -->
         <div
           class="view-panel"
-          style="background-color: {{bgColor}};"
+          style="background-color: {{bgColor}}; height: {{viewportHeightPx}}px;"
           @swipe="onGestureSwipe"
           @touchstart="onGestureTouchStart"
           @touchmove="onGestureTouchMove"
           @touchend="onGestureTouchEnd"
         >
-          <div class="lyrics-body" style="background-color: {{bgColor}};">
+          <div class="lyrics-body" style="background-color: {{bgColor}}; height: {{viewportHeightPx}}px;">
             <div
               class="lyric-area"
-              style="background-color: {{bgColor}};"
+              style="background-color: {{bgColor}}; height: {{lyricAreaHeightPx}}px;"
               @swipe="onGestureSwipe"
               @touchstart="onGestureTouchStart"
               @touchmove="onGestureTouchMove"
@@ -140,13 +175,13 @@
       <div
         if="{{showMoreLayer}}"
         class="more-layer"
-        style="background-color: {{bgColor}}; transform: {{moreTransform}};"
+        style="background-color: {{bgColor}}; height: {{viewportHeightPx}}px; transform: {{moreTransform}};"
         @swipe="onGestureSwipe"
         @touchstart="onGestureTouchStart"
         @touchmove="onGestureTouchMove"
         @touchend="onGestureTouchEnd"
       >
-        <div class="more-content" style="background-color: {{bgColor}};">
+        <div class="more-content" style="background-color: {{bgColor}}; height: {{viewportHeightPx}}px;">
           <!-- Progress & Seek Section -->
           <div class="more-section">
             <div class="card-head">
@@ -174,7 +209,7 @@
               <text class="card-label">手机音量</text>
               <text class="card-value">{{volumeText}}</text>
             </div>
-            <div class="vol-row">
+            <div if="{{!isPill}}" class="vol-row">
               <div class="vol-btn {{volDownPressed ? 'btn-pressed' : ''}}" onclick="onVolumeDown">
                 <image class="vol-icon {{volDownIconAnim}}" src="/common/icons/vol_down.png"></image>
               </div>
@@ -183,6 +218,19 @@
               </div>
               <div class="vol-btn {{volUpPressed ? 'btn-pressed' : ''}}" onclick="onVolumeUp">
                 <image class="vol-icon {{volUpIconAnim}}" src="/common/icons/vol_up.png"></image>
+              </div>
+            </div>
+            <div if="{{isPill}}" class="vol-pill-wrap">
+              <div class="vol-track-pill">
+                <div class="vol-fill" style="width: {{volumeBarPct}}%;"></div>
+              </div>
+              <div class="seek-row">
+                <div class="seek-btn {{volDownPressed ? 'btn-pressed' : ''}}" onclick="onVolumeDown">
+                  <image class="vol-icon {{volDownIconAnim}}" src="/common/icons/vol_down.png"></image>
+                </div>
+                <div class="seek-btn {{volUpPressed ? 'btn-pressed' : ''}}" onclick="onVolumeUp">
+                  <image class="vol-icon {{volUpIconAnim}}" src="/common/icons/vol_up.png"></image>
+                </div>
               </div>
             </div>
           </div>
@@ -196,7 +244,7 @@
       </div>
 
       <!-- Layer 3: Single unclipped shared-element Play/Pause button (only mounted during Cover <-> Lyrics horizontal slide) -->
-      <div if="{{sharedPlayActive}}" class="play-overlay-wrap">
+      <div if="{{sharedPlayActive}}" class="play-overlay-wrap" style="height: {{viewportHeightPx}}px;">
         <div class="play-float-btn" style="transform: {{sharedPlayTransform}};">
           <image if="{{isPlaying}}" class="play-float-icon" src="/common/icons/pause.png"></image>
           <image if="{{!isPlaying}}" class="play-float-icon" src="/common/icons/play.png"></image>
@@ -214,6 +262,7 @@ import interconnect from '@system.interconnect'
 import file from '@system.file'
 import vibrator from '@system.vibrator'
 import brightness from '@system.brightness'
+import device from '@system.device'
 import { buildCommand, safeParseMessage, findActiveLyricIndex, formatTime } from '../../common/protocol'
 
 // Non-reactive module-level state to keep Xiaomi Vela QuickJS heap usage minimal
@@ -232,8 +281,99 @@ const SWIPE_ENTER_THRESHOLD_PX = 38
 const SWIPE_EXIT_THRESHOLD_PX = 56
 const AXIS_DOMINANCE_RATIO = 1.25
 
-const SHARED_PLAY_START_X = 134
-const SHARED_PLAY_END_X = 18
+const SCREEN_PROFILES = {
+  pro: {
+    tierClass: 'tier-pro',
+    isPill: false,
+    headerHeight: 52,
+    defaultScreenH: 480,
+    sharedPlayEnabled: true,
+    sharedPlayStartX: 134,
+    sharedPlayEndX: 18,
+    coverHeroHeight: 324,
+    lyricBarHeight: 94,
+    lyricWidth: 300,
+    lyricBudgetPad: 18,
+    prevLineH: 38,
+    currFont: 30,
+    currLineH: 40,
+    currMaxLines: 2,
+    transFont: 19,
+    transLineH: 26,
+    transTop: 6,
+    transMaxLines: 2,
+    nextSpecs: [
+      { key: 'nextLine', fontSize: 22, lineHeight: 30, marginTop: 14, maxLines: 2 },
+      { key: 'next2Line', fontSize: 20, lineHeight: 27, marginTop: 12, maxLines: 1 },
+      { key: 'next3Line', fontSize: 18, lineHeight: 25, marginTop: 12, maxLines: 1 },
+      { key: 'next4Line', fontSize: 17, lineHeight: 24, marginTop: 12, maxLines: 1 },
+      { key: 'next5Line', fontSize: 16, lineHeight: 23, marginTop: 11, maxLines: 1 },
+      { key: 'next6Line', fontSize: 15, lineHeight: 21, marginTop: 11, maxLines: 1 }
+    ]
+  },
+  pill: {
+    tierClass: 'tier-pill',
+    isPill: true,
+    headerHeight: 118,
+    defaultScreenH: 824,
+    sharedPlayEnabled: false,
+    sharedPlayStartX: 104,
+    sharedPlayEndX: 26,
+    coverHeroHeight: 386,
+    lyricBarHeight: 126,
+    lyricWidth: 284,
+    lyricBudgetPad: 24,
+    prevLineH: 46,
+    currFont: 38,
+    currLineH: 50,
+    currMaxLines: 3,
+    transFont: 25,
+    transLineH: 34,
+    transTop: 10,
+    transMaxLines: 2,
+    nextSpecs: [
+      { key: 'nextLine', fontSize: 28, lineHeight: 38, marginTop: 18, maxLines: 2 },
+      { key: 'next2Line', fontSize: 25, lineHeight: 34, marginTop: 16, maxLines: 2 },
+      { key: 'next3Line', fontSize: 23, lineHeight: 31, marginTop: 14, maxLines: 1 },
+      { key: 'next4Line', fontSize: 22, lineHeight: 30, marginTop: 14, maxLines: 1 },
+      { key: 'next5Line', fontSize: 21, lineHeight: 28, marginTop: 12, maxLines: 1 },
+      { key: 'next6Line', fontSize: 20, lineHeight: 27, marginTop: 12, maxLines: 1 }
+    ]
+  },
+  watch: {
+    tierClass: 'tier-watch',
+    isPill: false,
+    headerHeight: 46,
+    defaultScreenH: 400,
+    sharedPlayEnabled: true,
+    sharedPlayStartX: 139,
+    sharedPlayEndX: 20,
+    coverHeroHeight: 264,
+    lyricBarHeight: 80,
+    lyricWidth: 296,
+    lyricBudgetPad: 14,
+    prevLineH: 28,
+    currFont: 24,
+    currLineH: 31,
+    currMaxLines: 2,
+    transFont: 15,
+    transLineH: 21,
+    transTop: 5,
+    transMaxLines: 2,
+    nextSpecs: [
+      { key: 'nextLine', fontSize: 18, lineHeight: 24, marginTop: 11, maxLines: 2 },
+      { key: 'next2Line', fontSize: 16, lineHeight: 22, marginTop: 9, maxLines: 1 },
+      { key: 'next3Line', fontSize: 15, lineHeight: 20, marginTop: 9, maxLines: 1 },
+      { key: 'next4Line', fontSize: 14, lineHeight: 19, marginTop: 8, maxLines: 1 },
+      { key: 'next5Line', fontSize: 13, lineHeight: 18, marginTop: 8, maxLines: 1 },
+      { key: 'next6Line', fontSize: 12, lineHeight: 16, marginTop: 7, maxLines: 1 }
+    ]
+  }
+}
+
+let activeProfile = SCREEN_PROFILES.pro
+let activeViewportHeight = 428
+let activeLyricBudgetPx = 316
 
 function makeTranslateX(px) {
   return JSON.stringify({ translateX: Math.round(px) + 'px' })
@@ -491,6 +631,15 @@ function cleanupOldCoverFiles(keepUri) {
 
 export default {
   private: {
+    // Responsive device tier state (default matches Band 9 Pro / 10 Pro 336x480 exactly)
+    tierClass: 'tier-pro',
+    isPill: false,
+    screenHeightPx: 480,
+    headerHeightPx: 52,
+    viewportHeightPx: 428,
+    coverHeroHeightPx: 324,
+    lyricAreaHeightPx: 334,
+
     // Navigation & animation state
     viewMode: 'cover',
     headerTitle: 'BandLyric',
@@ -563,6 +712,7 @@ export default {
   onInit() {
     this.clockText = formatClockNow()
     enteredCoverTs = Date.now()
+    this.detectScreenProfile()
     cleanupOldCoverFiles('')
     this.initInterconnect()
     this.startTicker()
@@ -570,6 +720,60 @@ export default {
       brightness.setKeepScreenOn({ keepScreenOn: true })
     } catch (e) {
       // Ignore on simulator or unsupported permission state
+    }
+  },
+
+  detectScreenProfile() {
+    try {
+      device.getInfo({
+        success: (info) => {
+          if (!info) return
+          const w = Number(info.screenWidth) || 336
+          const h = Number(info.screenHeight) || 480
+          const shape = String(info.screenShape || '').toLowerCase()
+          let tier = 'pro'
+          if (shape === 'pill-shaped' || w <= 240) {
+            tier = 'pill'
+          } else if (w >= 400) {
+            tier = 'watch'
+          }
+          const profile = SCREEN_PROFILES[tier] || SCREEN_PROFILES.pro
+          activeProfile = profile
+          const cssH = w > 0 ? Math.round((h * 336) / w) : profile.defaultScreenH
+          const safeH = Math.max(360, cssH)
+          const vpH = Math.max(300, safeH - profile.headerHeight)
+          const lyricAreaH = Math.max(200, vpH - profile.lyricBarHeight)
+          const heroH = tier === 'pill'
+            ? Math.max(350, vpH - 278)
+            : (tier === 'watch' ? Math.max(244, vpH - 90) : 324)
+
+          activeViewportHeight = vpH
+          activeLyricBudgetPx = Math.max(180, lyricAreaH - profile.lyricBudgetPad)
+
+          this.tierClass = profile.tierClass
+          this.isPill = profile.isPill
+          this.screenHeightPx = safeH
+          this.headerHeightPx = profile.headerHeight
+          this.viewportHeightPx = vpH
+          this.coverHeroHeightPx = heroH
+          this.lyricAreaHeightPx = lyricAreaH
+          if (this.viewMode !== 'more') {
+            this.moreTransform = makeTranslateY(vpH)
+          }
+          this.sharedPlayTransform = makeTranslateX(profile.sharedPlayStartX)
+          // Re-measure active lyric lines for the new tier
+          if (lyricLines && lyricLines.length > 0) {
+            const savedIdx = this.activeIndex
+            this.activeIndex = -1
+            if (savedIdx >= 0) {
+              this.syncLyricLine()
+            }
+          }
+        },
+        fail: () => {}
+      })
+    } catch (e) {
+      // Fall back silently to Band 9 Pro 336x480 profile
     }
   },
 
@@ -677,10 +881,9 @@ export default {
   },
 
   updateSharedPlayFrame(progressToLyrics) {
-    // Moves the single unclipped 68x68 play button inside full-width viewport-stack overlay:
-    // Cover center (134 + 34 = 168px) <-> Lyrics left center (18 + 34 = 52px)
+    // Moves the single unclipped play button inside full-width viewport-stack overlay
     const p = Math.min(1, Math.max(0, progressToLyrics))
-    const x = SHARED_PLAY_START_X + (SHARED_PLAY_END_X - SHARED_PLAY_START_X) * p
+    const x = activeProfile.sharedPlayStartX + (activeProfile.sharedPlayEndX - activeProfile.sharedPlayStartX) * p
     this.sharedPlayTransform = makeTranslateX(x)
   },
 
@@ -716,11 +919,17 @@ export default {
       this.showTopRow = true
       this.showMoreLayer = false
       this.rowTransform = makeTranslateX(startX)
-      // Hide both static Play/Pause buttons and mount the single unclipped overlay button
-      this.showCoverPlayBtn = false
-      this.showLyricsPlayBtn = false
-      this.updateSharedPlayFrame(startP)
-      this.sharedPlayActive = true
+      if (activeProfile.sharedPlayEnabled) {
+        // Hide both static Play/Pause buttons and mount the single unclipped overlay button
+        this.showCoverPlayBtn = false
+        this.showLyricsPlayBtn = false
+        this.updateSharedPlayFrame(startP)
+        this.sharedPlayActive = true
+      } else {
+        this.showCoverPlayBtn = true
+        this.showLyricsPlayBtn = true
+        this.sharedPlayActive = false
+      }
 
       // Wait one tick so the overlay button & starting frame are painted before motion begins
       startDelayTimer = setTimeout(() => {
@@ -730,7 +939,9 @@ export default {
           const t = Math.min(1, (Date.now() - startTs) / TRANSITION_MS)
           const eased = easeOutCubic(t)
           this.rowTransform = makeTranslateX(startX + (endX - startX) * eased)
-          this.updateSharedPlayFrame(startP + (endP - startP) * eased)
+          if (activeProfile.sharedPlayEnabled) {
+            this.updateSharedPlayFrame(startP + (endP - startP) * eased)
+          }
           if (t >= 1) {
             this.settleView(target)
           }
@@ -738,8 +949,9 @@ export default {
       }, START_DELAY_MS)
     } else {
       const toMore = target === 'more'
-      const startY = toMore ? 428 : 0
-      const endY = toMore ? 0 : 428
+      const vpH = activeViewportHeight
+      const startY = toMore ? vpH : 0
+      const endY = toMore ? 0 : vpH
 
       // Keep Cover mounted cleanly behind while More layer slides in/out across viewport origin (0, 0)
       this.showTopRow = true
@@ -774,9 +986,10 @@ export default {
     this.viewMode = target
     this.updateHeaderTitle(target)
     this.sharedPlayActive = false
+    const vpH = activeViewportHeight
     if (target === 'cover') {
       this.rowTransform = makeTranslateX(0)
-      this.moreTransform = makeTranslateY(428)
+      this.moreTransform = makeTranslateY(vpH)
       this.showTopRow = true
       this.showMoreLayer = false
       this.showCoverPlayBtn = true
@@ -785,7 +998,7 @@ export default {
       enteredCoverTs = Date.now()
     } else if (target === 'lyrics') {
       this.rowTransform = makeTranslateX(-336)
-      this.moreTransform = makeTranslateY(428)
+      this.moreTransform = makeTranslateY(vpH)
       this.showTopRow = true
       this.showMoreLayer = false
       this.showCoverPlayBtn = false
@@ -1485,28 +1698,18 @@ export default {
     this.currLine = currText
     this.currTrans = transText
 
-    // Compute exact remaining vertical budget so short lyrics fill the canvas while tall 2-line + trans lyrics never overflow
+    // Compute exact remaining vertical budget using active device tier metrics
+    const profile = activeProfile
     let used = 0
-    // Reserve prev line slot (20px font, single line + 10px bottom margin)
-    used += 28 + 10
-    // Current line (30px bold, up to 2 lines, ~1.30 line-height)
-    const currLines = estimateWrappedLines(currText, 30, LYRIC_AREA_WIDTH_PX, 2)
-    used += currLines * 40
-    // Translation (19px, up to 2 lines + 6px top margin)
+    used += profile.prevLineH
+    const currLines = estimateWrappedLines(currText, profile.currFont, profile.lyricWidth, profile.currMaxLines)
+    used += currLines * profile.currLineH
     if (transText) {
-      const transLines = estimateWrappedLines(transText, 19, LYRIC_AREA_WIDTH_PX, 2)
-      used += 6 + transLines * 26
+      const transLines = estimateWrappedLines(transText, profile.transFont, profile.lyricWidth, profile.transMaxLines)
+      used += profile.transTop + transLines * profile.transLineH
     }
 
-    const nextSpecs = [
-      { key: 'nextLine', fontSize: 22, lineHeight: 30, marginTop: 14, maxLines: 2 },
-      { key: 'next2Line', fontSize: 20, lineHeight: 27, marginTop: 12, maxLines: 1 },
-      { key: 'next3Line', fontSize: 18, lineHeight: 25, marginTop: 12, maxLines: 1 },
-      { key: 'next4Line', fontSize: 17, lineHeight: 24, marginTop: 12, maxLines: 1 },
-      { key: 'next5Line', fontSize: 16, lineHeight: 23, marginTop: 11, maxLines: 1 },
-      { key: 'next6Line', fontSize: 15, lineHeight: 21, marginTop: 11, maxLines: 1 }
-    ]
-
+    const nextSpecs = profile.nextSpecs
     let stopped = false
     for (let i = 0; i < nextSpecs.length; i++) {
       const spec = nextSpecs[i]
@@ -1516,9 +1719,9 @@ export default {
         continue
       }
       const lineText = lyricLines[targetIdx].text || ''
-      const wrapped = estimateWrappedLines(lineText, spec.fontSize, LYRIC_AREA_WIDTH_PX, spec.maxLines)
+      const wrapped = estimateWrappedLines(lineText, spec.fontSize, profile.lyricWidth, spec.maxLines)
       const needed = spec.marginTop + wrapped * spec.lineHeight
-      if (used + needed <= LYRIC_BUDGET_HEIGHT_PX) {
+      if (used + needed <= activeLyricBudgetPx) {
         this[spec.key] = lineText
         used += needed
       } else {
@@ -2381,5 +2584,624 @@ export default {
   0% { transform: scale(0.86); }
   45% { transform: scale(1.20); }
   100% { transform: scale(1); }
+}
+
+/* ==================== MULTI-DEVICE: NARROW CAPSULE BANDS (Band 9 192x490 / Band 10 & 11 212x520) ==================== */
+
+.header-pill {
+  width: 336px;
+  height: 118px;
+  flex-shrink: 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding-left: 26px;
+  padding-right: 26px;
+  padding-top: 28px;
+  padding-bottom: 10px;
+}
+
+.pill-clock-row {
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.pill-clock-text {
+  font-size: 26px;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.pill-title-row {
+  width: 284px;
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+  background-color: transparent;
+}
+
+.back-icon-pill {
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+}
+
+.pill-header-title {
+  flex: 1;
+  font-size: 30px;
+  font-weight: bold;
+  color: #ffffff;
+  text-align: left;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.cover-controls-pill {
+  width: 336px;
+  height: 240px;
+  flex-shrink: 0;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding-left: 26px;
+  padding-right: 26px;
+}
+
+.pill-play-row {
+  width: 284px;
+  height: 132px;
+  flex-shrink: 0;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 22px;
+}
+
+.play-ring-pill {
+  width: 128px;
+  height: 128px;
+  background-color: transparent;
+}
+
+.play-arc-pill {
+  width: 128px;
+  height: 128px;
+  center-x: 64px;
+  center-y: 64px;
+  radius: 59px;
+  stroke-width: 6px;
+  start-angle: 0deg;
+  total-angle: 360deg;
+  layer-color: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+.play-inner-wrap-pill {
+  width: 128px;
+  height: 128px;
+  justify-content: center;
+  align-items: center;
+}
+
+.play-inner-btn-pill {
+  width: 104px;
+  height: 104px;
+  border-radius: 52px;
+  background-color: rgba(255, 255, 255, 0.16);
+  justify-content: center;
+  align-items: center;
+}
+
+.play-icon-pill {
+  width: 46px;
+  height: 46px;
+  transform: scale(1);
+  transform-origin: 23px 23px;
+}
+
+.pill-skip-row {
+  width: 284px;
+  height: 82px;
+  flex-shrink: 0;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.skip-btn-pill {
+  width: 132px;
+  height: 82px;
+  flex-shrink: 0;
+  border-radius: 41px;
+  background-color: rgba(255, 255, 255, 0.16);
+  justify-content: center;
+  align-items: center;
+}
+
+.skip-icon-pill {
+  width: 40px;
+  height: 40px;
+  transform: scale(1);
+  transform-origin: 20px 20px;
+}
+
+.vol-pill-wrap {
+  width: 284px;
+  flex-shrink: 0;
+  flex-direction: column;
+}
+
+.vol-track-pill {
+  width: 284px;
+  height: 12px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  background-color: rgba(255, 255, 255, 0.22);
+  margin-bottom: 22px;
+}
+
+.tier-pill .status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  margin-right: 8px;
+}
+
+.tier-pill .cover-hero {
+  padding-left: 26px;
+  padding-right: 26px;
+}
+
+.tier-pill .cover-wrap,
+.tier-pill .cover-img,
+.tier-pill .cover-placeholder {
+  width: 236px;
+  height: 236px;
+  border-radius: 36px;
+}
+
+.tier-pill .cover-note-icon {
+  width: 86px;
+  height: 86px;
+}
+
+.tier-pill .cover-title {
+  width: 284px;
+  margin-top: 22px;
+  font-size: 38px;
+}
+
+.tier-pill .cover-artist {
+  width: 280px;
+  margin-top: 8px;
+  font-size: 26px;
+}
+
+.tier-pill .more-cue-wrap {
+  height: 36px;
+  padding-bottom: 18px;
+}
+
+.tier-pill .more-cue-pill {
+  width: 56px;
+  height: 6px;
+  border-radius: 3px;
+}
+
+.tier-pill .lyric-area {
+  padding-left: 26px;
+  padding-right: 26px;
+  padding-top: 10px;
+}
+
+.tier-pill .lyric-scroll-inner,
+.tier-pill .lyric-prev,
+.tier-pill .lyric-curr,
+.tier-pill .lyric-trans,
+.tier-pill .lyric-next,
+.tier-pill .lyric-next2,
+.tier-pill .lyric-next3,
+.tier-pill .lyric-next4,
+.tier-pill .lyric-next5,
+.tier-pill .lyric-next6 {
+  width: 284px;
+}
+
+.tier-pill .lyric-prev { font-size: 26px; margin-bottom: 12px; }
+.tier-pill .lyric-curr { font-size: 38px; lines: 3; }
+.tier-pill .lyric-trans { font-size: 25px; margin-top: 10px; }
+.tier-pill .lyric-next { font-size: 28px; margin-top: 18px; }
+.tier-pill .lyric-next2 { font-size: 25px; margin-top: 16px; }
+.tier-pill .lyric-next3 { font-size: 23px; margin-top: 14px; }
+.tier-pill .lyric-next4 { font-size: 22px; margin-top: 14px; }
+.tier-pill .lyric-next5 { font-size: 21px; margin-top: 12px; }
+.tier-pill .lyric-next6 { font-size: 20px; margin-top: 12px; }
+
+.tier-pill .lyrics-controls-bar {
+  height: 126px;
+  padding-left: 26px;
+  padding-right: 26px;
+  padding-bottom: 30px;
+}
+
+.tier-pill .play-slot-sm,
+.tier-pill .play-ring-sm,
+.tier-pill .play-inner-wrap-sm {
+  width: 96px;
+  height: 96px;
+}
+
+.tier-pill .play-arc-sm {
+  width: 96px;
+  height: 96px;
+  center-x: 48px;
+  center-y: 48px;
+  radius: 44px;
+  stroke-width: 5px;
+}
+
+.tier-pill .play-inner-btn-sm {
+  width: 78px;
+  height: 78px;
+  border-radius: 39px;
+}
+
+.tier-pill .play-icon-sm {
+  width: 34px;
+  height: 34px;
+  transform-origin: 17px 17px;
+}
+
+.tier-pill .like-btn {
+  width: 96px;
+  height: 96px;
+  border-radius: 48px;
+}
+
+.tier-pill .like-icon {
+  width: 42px;
+  height: 42px;
+  transform-origin: 21px 21px;
+}
+
+.tier-pill .more-content {
+  padding-left: 26px;
+  padding-right: 26px;
+  padding-top: 30px;
+  padding-bottom: 42px;
+}
+
+.tier-pill .more-section,
+.tier-pill .more-divider,
+.tier-pill .card-head,
+.tier-pill .more-progress-track,
+.tier-pill .seek-row,
+.tier-pill .sync-pill {
+  width: 284px;
+}
+
+.tier-pill .more-divider {
+  margin-top: 32px;
+  margin-bottom: 32px;
+}
+
+.tier-pill .card-head {
+  height: 38px;
+  margin-bottom: 20px;
+}
+
+.tier-pill .card-label { font-size: 26px; }
+.tier-pill .card-value { font-size: 22px; }
+
+.tier-pill .more-progress-track,
+.tier-pill .more-progress-fill,
+.tier-pill .vol-fill {
+  height: 12px;
+  border-radius: 6px;
+}
+
+.tier-pill .more-progress-track {
+  margin-bottom: 22px;
+}
+
+.tier-pill .seek-row {
+  height: 78px;
+}
+
+.tier-pill .seek-btn {
+  width: 132px;
+  height: 78px;
+  border-radius: 39px;
+}
+
+.tier-pill .seek-text { font-size: 26px; }
+
+.tier-pill .vol-icon {
+  width: 34px;
+  height: 34px;
+  transform-origin: 17px 17px;
+}
+
+.tier-pill .sync-pill {
+  height: 78px;
+  border-radius: 39px;
+  margin-top: 40px;
+}
+
+.tier-pill .sync-icon {
+  width: 30px;
+  height: 30px;
+  margin-right: 12px;
+  transform-origin: 15px 15px;
+}
+
+.tier-pill .sync-text { font-size: 26px; }
+
+.tier-pill .toast {
+  left: 38px;
+  width: 260px;
+  bottom: 240px;
+  font-size: 24px;
+  padding: 12px 18px;
+  border-radius: 22px;
+}
+
+/* ==================== MULTI-DEVICE: LARGE WATCHES (Redmi Watch 5 / 6 432x514 -> 336x400 CSS) ==================== */
+
+.tier-watch .header {
+  padding-left: 18px;
+  padding-right: 18px;
+  padding-top: 6px;
+}
+
+.tier-watch .back-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.tier-watch .header-title,
+.tier-watch .clock-text {
+  font-size: 20px;
+}
+
+.tier-watch .cover-wrap,
+.tier-watch .cover-img,
+.tier-watch .cover-placeholder {
+  width: 146px;
+  height: 146px;
+  border-radius: 22px;
+}
+
+.tier-watch .cover-note-icon {
+  width: 52px;
+  height: 52px;
+}
+
+.tier-watch .cover-title {
+  margin-top: 12px;
+  font-size: 23px;
+}
+
+.tier-watch .cover-artist {
+  margin-top: 4px;
+  font-size: 16px;
+}
+
+.tier-watch .cover-controls-bar {
+  height: 74px;
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
+.tier-watch .pill-btn {
+  width: 88px;
+  height: 54px;
+  border-radius: 27px;
+}
+
+.tier-watch .pill-icon {
+  width: 24px;
+  height: 24px;
+  transform-origin: 12px 12px;
+}
+
+.tier-watch .play-slot,
+.tier-watch .play-ring-lg,
+.tier-watch .play-inner-wrap-lg {
+  width: 72px;
+  height: 72px;
+}
+
+.tier-watch .play-arc-lg {
+  width: 72px;
+  height: 72px;
+  center-x: 36px;
+  center-y: 36px;
+  radius: 33px;
+  stroke-width: 3px;
+}
+
+.tier-watch .play-inner-btn-lg {
+  width: 58px;
+  height: 58px;
+  border-radius: 29px;
+}
+
+.tier-watch .play-icon-lg {
+  width: 24px;
+  height: 24px;
+  transform-origin: 12px 12px;
+}
+
+.tier-watch .play-overlay-wrap {
+  padding-bottom: 16px;
+}
+
+.tier-watch .play-float-btn {
+  width: 58px;
+  height: 58px;
+  border-radius: 29px;
+}
+
+.tier-watch .play-float-icon {
+  width: 22px;
+  height: 22px;
+}
+
+.tier-watch .more-cue-wrap {
+  height: 14px;
+}
+
+.tier-watch .lyric-area {
+  padding-left: 20px;
+  padding-right: 20px;
+  padding-top: 4px;
+}
+
+.tier-watch .lyric-scroll-inner,
+.tier-watch .lyric-prev,
+.tier-watch .lyric-curr,
+.tier-watch .lyric-trans,
+.tier-watch .lyric-next,
+.tier-watch .lyric-next2,
+.tier-watch .lyric-next3,
+.tier-watch .lyric-next4,
+.tier-watch .lyric-next5,
+.tier-watch .lyric-next6 {
+  width: 296px;
+}
+
+.tier-watch .lyric-prev { font-size: 16px; margin-bottom: 8px; }
+.tier-watch .lyric-curr { font-size: 24px; }
+.tier-watch .lyric-trans { font-size: 15px; margin-top: 5px; }
+.tier-watch .lyric-next { font-size: 18px; margin-top: 11px; }
+.tier-watch .lyric-next2 { font-size: 16px; margin-top: 9px; }
+.tier-watch .lyric-next3 { font-size: 15px; margin-top: 9px; }
+.tier-watch .lyric-next4 { font-size: 14px; margin-top: 8px; }
+.tier-watch .lyric-next5 { font-size: 13px; margin-top: 8px; }
+.tier-watch .lyric-next6 { font-size: 12px; margin-top: 7px; }
+
+.tier-watch .lyrics-controls-bar {
+  height: 80px;
+  padding-left: 20px;
+  padding-right: 20px;
+  padding-bottom: 16px;
+}
+
+.tier-watch .play-slot-sm,
+.tier-watch .play-ring-sm,
+.tier-watch .play-inner-wrap-sm {
+  width: 58px;
+  height: 58px;
+}
+
+.tier-watch .play-arc-sm {
+  width: 58px;
+  height: 58px;
+  center-x: 29px;
+  center-y: 29px;
+  radius: 26px;
+  stroke-width: 3px;
+}
+
+.tier-watch .play-inner-btn-sm {
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
+}
+
+.tier-watch .play-icon-sm {
+  width: 20px;
+  height: 20px;
+  transform-origin: 10px 10px;
+}
+
+.tier-watch .like-btn {
+  width: 58px;
+  height: 58px;
+  border-radius: 29px;
+}
+
+.tier-watch .like-icon {
+  width: 24px;
+  height: 24px;
+  transform-origin: 12px 12px;
+}
+
+.tier-watch .more-content {
+  padding-left: 20px;
+  padding-right: 20px;
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+
+.tier-watch .more-section,
+.tier-watch .more-divider,
+.tier-watch .card-head,
+.tier-watch .more-progress-track,
+.tier-watch .seek-row,
+.tier-watch .vol-row,
+.tier-watch .sync-pill {
+  width: 296px;
+}
+
+.tier-watch .more-divider {
+  margin-top: 14px;
+  margin-bottom: 14px;
+}
+
+.tier-watch .card-head {
+  height: 22px;
+  margin-bottom: 10px;
+}
+
+.tier-watch .card-label { font-size: 16px; }
+.tier-watch .card-value { font-size: 14px; }
+
+.tier-watch .more-progress-track {
+  height: 7px;
+  margin-bottom: 12px;
+}
+
+.tier-watch .more-progress-fill,
+.tier-watch .vol-track,
+.tier-watch .vol-fill {
+  height: 7px;
+}
+
+.tier-watch .seek-row,
+.tier-watch .vol-row {
+  height: 46px;
+}
+
+.tier-watch .seek-btn {
+  width: 138px;
+  height: 46px;
+  border-radius: 23px;
+}
+
+.tier-watch .seek-text { font-size: 16px; }
+
+.tier-watch .vol-btn {
+  width: 62px;
+  height: 46px;
+  border-radius: 23px;
+}
+
+.tier-watch .vol-track {
+  width: 144px;
+}
+
+.tier-watch .sync-pill {
+  height: 48px;
+  border-radius: 24px;
+  margin-top: 18px;
+}
+
+.tier-watch .sync-text { font-size: 16px; }
+
+.tier-watch .toast {
+  bottom: 92px;
+  font-size: 14px;
 }
 </style>
