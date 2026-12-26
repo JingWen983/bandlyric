@@ -17,7 +17,7 @@
   1. 优先读取 [limczhh/LyricInfo](https://github.com/limczhh/LyricInfo) 提供的本地时间轴歌词；
   2. 其次解析媒体元数据 `android.media.metadata.LYRIC`；
   3. 均缺失时自动通过在线源回退匹配：**网易云音乐**（含中文翻译 `tlyric`）→ **LRCLIB** → **LrcApi**，并在首页提供「重新匹配在线歌词」按钮。
-- **Miuix `0.9.5-rc06` + Glass 液态玻璃**：参考 [Capsulyric](https://github.com/FrancoGiudans/Capsulyric) 采用「首页 / 设置」双页底部悬浮导航，Android 13+ 默认启用 `GlassTopAppBar` / `GlassNavigationBar` / `GlassDropdownPreference` 实时背景模糊（可在设置中一键切换普通 Miuix 外观）。
+- **Miuix `0.9.5-rc06` + Glass 柔光玻璃**：参考 [Capsulyric](https://github.com/FrancoGiudans/Capsulyric) 采用「首页 / 设置」双页底部悬浮导航，Android 13+ 默认启用 `GlassTopAppBar` / `GlassNavigationBar` / `GlassDropdownPreference` 实时背景模糊（可在设置中一键切换普通 Miuix 外观）。
 - **后台保活与稳定传输**：`mediaPlayback` 前台服务 + 传输期间限时 `PARTIAL_WAKE_LOCK` + 单帧失败重试 + 断连退避自动重连；封面分片写入手环 `internal://cache/`，支持圆角 JPG 与 RGB565 量化透明 PNG。
 - **手环端三页空间交互**：封面页（原点）← 左滑进入左对齐歌词页、↑ 上滑进入更多控制页、→ 右滑退出（含返回后 `520ms` 防误退出冷却），搭配流畅滑动过渡与共享播放按钮动效。
 
@@ -98,4 +98,4 @@ bandlyric/
 
 - [limczhh/LyricInfo](https://github.com/limczhh/LyricInfo) — 本地时间轴歌词接口灵感与兼容支持
 - [FrancoGiudans/Capsulyric](https://github.com/FrancoGiudans/Capsulyric) — 在线歌词源策略与 Miuix 首页/设置布局参考
-- [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) — 手机端 Miuix `0.9.5-rc06` 与 Glass 液态玻璃组件库
+- [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) — 手机端 Miuix `0.9.5-rc06` 与 Glass 柔光玻璃组件库
