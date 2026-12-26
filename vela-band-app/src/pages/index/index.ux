@@ -8,20 +8,20 @@
     @touchend="onGestureTouchEnd"
   >
     <!-- Persistent Top Header (single row on Pro/Watch, 2-row centered on narrow pill bands) -->
-    <div if="{{!isPill}}" class="header" style="background-color: {{bgColor}}; height: {{headerHeightPx}}px;">
+    <div if="{{!isPill}}" class="header {{isWatch ? 'tw-header' : ''}}" style="background-color: {{bgColor}}; height: {{headerHeightPx}}px;">
       <div class="header-left" onclick="onHeaderBack">
-        <image class="back-icon" src="/common/icons/back.png"></image>
-        <text class="header-title">{{headerTitle}}</text>
+        <image class="back-icon {{isWatch ? 'tw-back-icon' : ''}}" src="/common/icons/back.png"></image>
+        <text class="header-title {{isWatch ? 'tw-header-title' : ''}}">{{headerTitle}}</text>
       </div>
       <div class="header-right">
-        <div class="status-dot {{connected ? 'dot-on' : 'dot-off'}}"></div>
-        <text class="clock-text">{{clockText}}</text>
+        <div class="status-dot {{isPill ? 'tp-status-dot' : ''}} {{connected ? 'dot-on' : 'dot-off'}}"></div>
+        <text class="clock-text {{isWatch ? 'tw-clock-text' : ''}}">{{clockText}}</text>
       </div>
     </div>
 
     <div if="{{isPill}}" class="header-pill" style="background-color: {{bgColor}}; height: {{headerHeightPx}}px;">
       <div class="pill-clock-row">
-        <div class="status-dot {{connected ? 'dot-on' : 'dot-off'}}"></div>
+        <div class="status-dot {{isPill ? 'tp-status-dot' : ''}} {{connected ? 'dot-on' : 'dot-off'}}"></div>
         <text class="pill-clock-text">{{clockText}}</text>
       </div>
       <div class="pill-title-row" onclick="onHeaderBack">
@@ -47,37 +47,37 @@
           @touchend="onGestureTouchEnd"
         >
           <div class="cover-body" style="background-color: {{bgColor}}; height: {{viewportHeightPx}}px;">
-            <div class="cover-hero" style="height: {{coverHeroHeightPx}}px;" onclick="onTapCoverHero">
-              <div class="cover-wrap">
-                <image if="{{coverUri}}" class="cover-img" src="{{coverUri}}"></image>
-                <div if="{{!coverUri}}" class="cover-placeholder">
-                  <image class="cover-note-icon" src="/common/icons/music_note.png"></image>
+            <div class="cover-hero {{isPill ? 'tp-cover-hero' : ''}}" style="height: {{coverHeroHeightPx}}px;" onclick="onTapCoverHero">
+              <div class="cover-wrap {{isPill ? 'tp-cover-wrap' : (isWatch ? 'tw-cover-wrap' : '')}}">
+                <image if="{{coverUri}}" class="cover-img {{isPill ? 'tp-cover-img' : (isWatch ? 'tw-cover-img' : '')}}" src="{{coverUri}}"></image>
+                <div if="{{!coverUri}}" class="cover-placeholder {{isPill ? 'tp-cover-placeholder' : (isWatch ? 'tw-cover-placeholder' : '')}}">
+                  <image class="cover-note-icon {{isPill ? 'tp-cover-note-icon' : (isWatch ? 'tw-cover-note-icon' : '')}}" src="/common/icons/music_note.png"></image>
                 </div>
               </div>
-              <text class="cover-title">{{title}}</text>
-              <text class="cover-artist">{{artist}}</text>
+              <text class="cover-title {{isPill ? 'tp-cover-title' : (isWatch ? 'tw-cover-title' : '')}}">{{title}}</text>
+              <text class="cover-artist {{isPill ? 'tp-cover-artist' : (isWatch ? 'tw-cover-artist' : '')}}">{{artist}}</text>
             </div>
 
             <!-- Standard 1-row controls for Band Pro / Redmi Watch -->
-            <div if="{{!isPill}}" class="cover-controls-bar">
-              <div class="pill-btn {{prevBtnPressed ? 'btn-pressed' : ''}}" onclick="onPrev">
-                <image class="pill-icon {{prevIconAnim}}" src="/common/icons/prev.png"></image>
+            <div if="{{!isPill}}" class="cover-controls-bar {{isWatch ? 'tw-cover-controls-bar' : ''}}">
+              <div class="pill-btn {{isWatch ? 'tw-pill-btn' : ''}} {{prevBtnPressed ? 'btn-pressed' : ''}}" onclick="onPrev">
+                <image class="pill-icon {{isWatch ? 'tw-pill-icon' : ''}} {{prevIconAnim}}" src="/common/icons/prev.png"></image>
               </div>
 
-              <div class="play-slot" style="visibility: {{showCoverPlayBtn ? 'visible' : 'hidden'}};">
-                <stack class="play-ring-lg">
-                  <progress type="arc" class="play-arc-lg" percent="{{progressPercent}}"></progress>
-                  <div class="play-inner-wrap-lg">
-                    <div class="play-inner-btn-lg {{playBtnPressed ? 'btn-pressed' : ''}}" onclick="onPlayPause">
-                      <image if="{{isPlaying}}" class="play-icon-lg {{playIconAnim}}" src="/common/icons/pause.png"></image>
-                      <image if="{{!isPlaying}}" class="play-icon-lg {{playIconAnim}}" src="/common/icons/play.png"></image>
+              <div class="play-slot {{isWatch ? 'tw-play-slot' : ''}}" style="visibility: {{showCoverPlayBtn ? 'visible' : 'hidden'}};">
+                <stack class="play-ring-lg {{isWatch ? 'tw-play-ring-lg' : ''}}">
+                  <progress type="arc" class="play-arc-lg {{isWatch ? 'tw-play-arc-lg' : ''}}" percent="{{progressPercent}}"></progress>
+                  <div class="play-inner-wrap-lg {{isWatch ? 'tw-play-inner-wrap-lg' : ''}}">
+                    <div class="play-inner-btn-lg {{isWatch ? 'tw-play-inner-btn-lg' : ''}} {{playBtnPressed ? 'btn-pressed' : ''}}" onclick="onPlayPause">
+                      <image if="{{isPlaying}}" class="play-icon-lg {{isWatch ? 'tw-play-icon-lg' : ''}} {{playIconAnim}}" src="/common/icons/pause.png"></image>
+                      <image if="{{!isPlaying}}" class="play-icon-lg {{isWatch ? 'tw-play-icon-lg' : ''}} {{playIconAnim}}" src="/common/icons/play.png"></image>
                     </div>
                   </div>
                 </stack>
               </div>
 
-              <div class="pill-btn {{nextBtnPressed ? 'btn-pressed' : ''}}" onclick="onNext">
-                <image class="pill-icon {{nextIconAnim}}" src="/common/icons/next.png"></image>
+              <div class="pill-btn {{isWatch ? 'tw-pill-btn' : ''}} {{nextBtnPressed ? 'btn-pressed' : ''}}" onclick="onNext">
+                <image class="pill-icon {{isWatch ? 'tw-pill-icon' : ''}} {{nextIconAnim}}" src="/common/icons/next.png"></image>
               </div>
             </div>
 
@@ -105,8 +105,8 @@
             </div>
 
             <!-- Subtle bottom pill hinting "More" page below -->
-            <div class="more-cue-wrap">
-              <div class="more-cue-pill"></div>
+            <div class="more-cue-wrap {{isPill ? 'tp-more-cue-wrap' : (isWatch ? 'tw-more-cue-wrap' : '')}}">
+              <div class="more-cue-pill {{isPill ? 'tp-more-cue-pill' : ''}}"></div>
             </div>
           </div>
         </div>
@@ -122,49 +122,49 @@
         >
           <div class="lyrics-body" style="background-color: {{bgColor}}; height: {{viewportHeightPx}}px;">
             <div
-              class="lyric-area"
+              class="lyric-area {{isPill ? 'tp-lyric-area' : (isWatch ? 'tw-lyric-area' : '')}}"
               style="background-color: {{bgColor}}; height: {{lyricAreaHeightPx}}px;"
               @swipe="onGestureSwipe"
               @touchstart="onGestureTouchStart"
               @touchmove="onGestureTouchMove"
               @touchend="onGestureTouchEnd"
             >
-              <div class="lyric-scroll-inner" style="background-color: {{bgColor}}; transform: {{lyricSlideTransform}};">
-                <text class="lyric-prev">{{prevLine}}</text>
-                <text class="lyric-curr">{{currLine}}</text>
-                <text if="{{currTrans}}" class="lyric-trans">{{currTrans}}</text>
-                <text if="{{nextLine}}" class="lyric-next">{{nextLine}}</text>
-                <text if="{{next2Line}}" class="lyric-next2">{{next2Line}}</text>
-                <text if="{{next3Line}}" class="lyric-next3">{{next3Line}}</text>
-                <text if="{{next4Line}}" class="lyric-next4">{{next4Line}}</text>
-                <text if="{{next5Line}}" class="lyric-next5">{{next5Line}}</text>
-                <text if="{{next6Line}}" class="lyric-next6">{{next6Line}}</text>
+              <div class="lyric-scroll-inner {{isPill ? 'tp-lyric-scroll-inner' : (isWatch ? 'tw-lyric-scroll-inner' : '')}}" style="background-color: {{bgColor}}; transform: {{lyricSlideTransform}};">
+                <text class="lyric-prev {{isPill ? 'tp-lyric-prev' : (isWatch ? 'tw-lyric-prev' : '')}}">{{prevLine}}</text>
+                <text class="lyric-curr {{isPill ? 'tp-lyric-curr' : (isWatch ? 'tw-lyric-curr' : '')}}">{{currLine}}</text>
+                <text if="{{currTrans}}" class="lyric-trans {{isPill ? 'tp-lyric-trans' : (isWatch ? 'tw-lyric-trans' : '')}}">{{currTrans}}</text>
+                <text if="{{nextLine}}" class="lyric-next {{isPill ? 'tp-lyric-next' : (isWatch ? 'tw-lyric-next' : '')}}">{{nextLine}}</text>
+                <text if="{{next2Line}}" class="lyric-next2 {{isPill ? 'tp-lyric-next2' : (isWatch ? 'tw-lyric-next2' : '')}}">{{next2Line}}</text>
+                <text if="{{next3Line}}" class="lyric-next3 {{isPill ? 'tp-lyric-next3' : (isWatch ? 'tw-lyric-next3' : '')}}">{{next3Line}}</text>
+                <text if="{{next4Line}}" class="lyric-next4 {{isPill ? 'tp-lyric-next4' : (isWatch ? 'tw-lyric-next4' : '')}}">{{next4Line}}</text>
+                <text if="{{next5Line}}" class="lyric-next5 {{isPill ? 'tp-lyric-next5' : (isWatch ? 'tw-lyric-next5' : '')}}">{{next5Line}}</text>
+                <text if="{{next6Line}}" class="lyric-next6 {{isPill ? 'tp-lyric-next6' : (isWatch ? 'tw-lyric-next6' : '')}}">{{next6Line}}</text>
               </div>
             </div>
 
             <!-- Bottom bar: Play/Pause (left) & Favorite Heart (right) -->
-            <div class="lyrics-controls-bar">
+            <div class="lyrics-controls-bar {{isPill ? 'tp-lyrics-controls-bar' : (isWatch ? 'tw-lyrics-controls-bar' : '')}}">
               <div
-                class="play-slot-sm"
+                class="play-slot-sm {{isPill ? 'tp-play-slot-sm' : (isWatch ? 'tw-play-slot-sm' : '')}}"
                 style="visibility: {{showLyricsPlayBtn ? 'visible' : 'hidden'}};"
               >
-                <stack class="play-ring-sm">
-                  <progress type="arc" class="play-arc-sm" percent="{{progressPercent}}"></progress>
-                  <div class="play-inner-wrap-sm">
-                    <div class="play-inner-btn-sm {{playBtnPressed ? 'btn-pressed' : ''}}" onclick="onPlayPause">
-                      <image if="{{isPlaying}}" class="play-icon-sm {{playIconAnim}}" src="/common/icons/pause.png"></image>
-                      <image if="{{!isPlaying}}" class="play-icon-sm {{playIconAnim}}" src="/common/icons/play.png"></image>
+                <stack class="play-ring-sm {{isPill ? 'tp-play-ring-sm' : (isWatch ? 'tw-play-ring-sm' : '')}}">
+                  <progress type="arc" class="play-arc-sm {{isPill ? 'tp-play-arc-sm' : (isWatch ? 'tw-play-arc-sm' : '')}}" percent="{{progressPercent}}"></progress>
+                  <div class="play-inner-wrap-sm {{isPill ? 'tp-play-inner-wrap-sm' : (isWatch ? 'tw-play-inner-wrap-sm' : '')}}">
+                    <div class="play-inner-btn-sm {{isPill ? 'tp-play-inner-btn-sm' : (isWatch ? 'tw-play-inner-btn-sm' : '')}} {{playBtnPressed ? 'btn-pressed' : ''}}" onclick="onPlayPause">
+                      <image if="{{isPlaying}}" class="play-icon-sm {{isPill ? 'tp-play-icon-sm' : (isWatch ? 'tw-play-icon-sm' : '')}} {{playIconAnim}}" src="/common/icons/pause.png"></image>
+                      <image if="{{!isPlaying}}" class="play-icon-sm {{isPill ? 'tp-play-icon-sm' : (isWatch ? 'tw-play-icon-sm' : '')}} {{playIconAnim}}" src="/common/icons/play.png"></image>
                     </div>
                   </div>
                 </stack>
               </div>
 
               <div
-                class="like-btn {{isLiked ? (likeBtnPressed ? 'like-btn-active-press' : 'like-btn-active') : (likeBtnPressed ? 'btn-pressed' : '')}}"
+                class="like-btn {{isPill ? 'tp-like-btn' : (isWatch ? 'tw-like-btn' : '')}} {{isLiked ? (likeBtnPressed ? 'like-btn-active-press' : 'like-btn-active') : (likeBtnPressed ? 'btn-pressed' : '')}}"
                 onclick="onToggleLike"
               >
-                <image if="{{isLiked}}" class="like-icon {{likeIconAnim}}" src="/common/icons/heart_filled.png"></image>
-                <image if="{{!isLiked}}" class="like-icon {{likeIconAnim}}" src="/common/icons/heart_outline.png"></image>
+                <image if="{{isLiked}}" class="like-icon {{isPill ? 'tp-like-icon' : (isWatch ? 'tw-like-icon' : '')}} {{likeIconAnim}}" src="/common/icons/heart_filled.png"></image>
+                <image if="{{!isLiked}}" class="like-icon {{isPill ? 'tp-like-icon' : (isWatch ? 'tw-like-icon' : '')}} {{likeIconAnim}}" src="/common/icons/heart_outline.png"></image>
               </div>
             </div>
           </div>
@@ -181,78 +181,78 @@
         @touchmove="onGestureTouchMove"
         @touchend="onGestureTouchEnd"
       >
-        <div class="more-content" style="background-color: {{bgColor}}; height: {{viewportHeightPx}}px;">
+        <div class="more-content {{isPill ? 'tp-more-content' : (isWatch ? 'tw-more-content' : '')}}" style="background-color: {{bgColor}}; height: {{viewportHeightPx}}px;">
           <!-- Progress & Seek Section -->
-          <div class="more-section">
-            <div class="card-head">
-              <text class="card-label">播放进度</text>
-              <text class="card-value">{{posText}} / {{durText}}</text>
+          <div class="more-section {{isPill ? 'tp-more-section' : (isWatch ? 'tw-more-section' : '')}}">
+            <div class="card-head {{isPill ? 'tp-card-head' : (isWatch ? 'tw-card-head' : '')}}">
+              <text class="card-label {{isPill ? 'tp-card-label' : (isWatch ? 'tw-card-label' : '')}}">播放进度</text>
+              <text class="card-value {{isPill ? 'tp-card-value' : (isWatch ? 'tw-card-value' : '')}}">{{posText}} / {{durText}}</text>
             </div>
-            <div class="more-progress-track">
-              <div class="more-progress-fill" style="width: {{progressPercent}}%;"></div>
+            <div class="more-progress-track {{isPill ? 'tp-more-progress-track' : (isWatch ? 'tw-more-progress-track' : '')}}">
+              <div class="more-progress-fill {{isPill ? 'tp-more-progress-fill' : (isWatch ? 'tw-more-progress-fill' : '')}}" style="width: {{progressPercent}}%;"></div>
             </div>
-            <div class="seek-row">
-              <div class="seek-btn {{seekBackPressed ? 'btn-pressed' : ''}}" onclick="onSeekBack">
-                <text class="seek-text">-15s</text>
+            <div class="seek-row {{isPill ? 'tp-seek-row' : (isWatch ? 'tw-seek-row' : '')}}">
+              <div class="seek-btn {{isPill ? 'tp-seek-btn' : (isWatch ? 'tw-seek-btn' : '')}} {{seekBackPressed ? 'btn-pressed' : ''}}" onclick="onSeekBack">
+                <text class="seek-text {{isPill ? 'tp-seek-text' : (isWatch ? 'tw-seek-text' : '')}}">-15s</text>
               </div>
-              <div class="seek-btn {{seekFwdPressed ? 'btn-pressed' : ''}}" onclick="onSeekForward">
-                <text class="seek-text">+15s</text>
+              <div class="seek-btn {{isPill ? 'tp-seek-btn' : (isWatch ? 'tw-seek-btn' : '')}} {{seekFwdPressed ? 'btn-pressed' : ''}}" onclick="onSeekForward">
+                <text class="seek-text {{isPill ? 'tp-seek-text' : (isWatch ? 'tw-seek-text' : '')}}">+15s</text>
               </div>
             </div>
           </div>
 
-          <div class="more-divider"></div>
+          <div class="more-divider {{isPill ? 'tp-more-divider' : (isWatch ? 'tw-more-divider' : '')}}"></div>
 
           <!-- Volume Control Section -->
-          <div class="more-section">
-            <div class="card-head">
-              <text class="card-label">手机音量</text>
-              <text class="card-value">{{volumeText}}</text>
+          <div class="more-section {{isPill ? 'tp-more-section' : (isWatch ? 'tw-more-section' : '')}}">
+            <div class="card-head {{isPill ? 'tp-card-head' : (isWatch ? 'tw-card-head' : '')}}">
+              <text class="card-label {{isPill ? 'tp-card-label' : (isWatch ? 'tw-card-label' : '')}}">手机音量</text>
+              <text class="card-value {{isPill ? 'tp-card-value' : (isWatch ? 'tw-card-value' : '')}}">{{volumeText}}</text>
             </div>
-            <div if="{{!isPill}}" class="vol-row">
-              <div class="vol-btn {{volDownPressed ? 'btn-pressed' : ''}}" onclick="onVolumeDown">
-                <image class="vol-icon {{volDownIconAnim}}" src="/common/icons/vol_down.png"></image>
+            <div if="{{!isPill}}" class="vol-row {{isWatch ? 'tw-vol-row' : ''}}">
+              <div class="vol-btn {{isWatch ? 'tw-vol-btn' : ''}} {{volDownPressed ? 'btn-pressed' : ''}}" onclick="onVolumeDown">
+                <image class="vol-icon {{isPill ? 'tp-vol-icon' : ''}} {{volDownIconAnim}}" src="/common/icons/vol_down.png"></image>
               </div>
-              <div class="vol-track">
-                <div class="vol-fill" style="width: {{volumeBarPct}}%;"></div>
+              <div class="vol-track {{isWatch ? 'tw-vol-track' : ''}}">
+                <div class="vol-fill {{isPill ? 'tp-vol-fill' : (isWatch ? 'tw-vol-fill' : '')}}" style="width: {{volumeBarPct}}%;"></div>
               </div>
-              <div class="vol-btn {{volUpPressed ? 'btn-pressed' : ''}}" onclick="onVolumeUp">
-                <image class="vol-icon {{volUpIconAnim}}" src="/common/icons/vol_up.png"></image>
+              <div class="vol-btn {{isWatch ? 'tw-vol-btn' : ''}} {{volUpPressed ? 'btn-pressed' : ''}}" onclick="onVolumeUp">
+                <image class="vol-icon {{isPill ? 'tp-vol-icon' : ''}} {{volUpIconAnim}}" src="/common/icons/vol_up.png"></image>
               </div>
             </div>
             <div if="{{isPill}}" class="vol-pill-wrap">
               <div class="vol-track-pill">
-                <div class="vol-fill" style="width: {{volumeBarPct}}%;"></div>
+                <div class="vol-fill {{isPill ? 'tp-vol-fill' : (isWatch ? 'tw-vol-fill' : '')}}" style="width: {{volumeBarPct}}%;"></div>
               </div>
-              <div class="seek-row">
-                <div class="seek-btn {{volDownPressed ? 'btn-pressed' : ''}}" onclick="onVolumeDown">
-                  <image class="vol-icon {{volDownIconAnim}}" src="/common/icons/vol_down.png"></image>
+              <div class="seek-row {{isPill ? 'tp-seek-row' : (isWatch ? 'tw-seek-row' : '')}}">
+                <div class="seek-btn {{isPill ? 'tp-seek-btn' : (isWatch ? 'tw-seek-btn' : '')}} {{volDownPressed ? 'btn-pressed' : ''}}" onclick="onVolumeDown">
+                  <image class="vol-icon {{isPill ? 'tp-vol-icon' : ''}} {{volDownIconAnim}}" src="/common/icons/vol_down.png"></image>
                 </div>
-                <div class="seek-btn {{volUpPressed ? 'btn-pressed' : ''}}" onclick="onVolumeUp">
-                  <image class="vol-icon {{volUpIconAnim}}" src="/common/icons/vol_up.png"></image>
+                <div class="seek-btn {{isPill ? 'tp-seek-btn' : (isWatch ? 'tw-seek-btn' : '')}} {{volUpPressed ? 'btn-pressed' : ''}}" onclick="onVolumeUp">
+                  <image class="vol-icon {{isPill ? 'tp-vol-icon' : ''}} {{volUpIconAnim}}" src="/common/icons/vol_up.png"></image>
                 </div>
               </div>
             </div>
           </div>
 
           <!-- Manual Sync Action Pill -->
-          <div class="sync-pill {{syncBtnPressed ? 'sync-pill-pressed' : ''}}" onclick="onRequestSync">
-            <image class="sync-icon {{syncIconAnim}}" src="/common/icons/sync.png"></image>
-            <text class="sync-text">刷新同步</text>
+          <div class="sync-pill {{isPill ? 'tp-sync-pill' : (isWatch ? 'tw-sync-pill' : '')}} {{syncBtnPressed ? 'sync-pill-pressed' : ''}}" onclick="onRequestSync">
+            <image class="sync-icon {{isPill ? 'tp-sync-icon' : ''}} {{syncIconAnim}}" src="/common/icons/sync.png"></image>
+            <text class="sync-text {{isPill ? 'tp-sync-text' : (isWatch ? 'tw-sync-text' : '')}}">刷新同步</text>
           </div>
         </div>
       </div>
 
       <!-- Layer 3: Single unclipped shared-element Play/Pause button (only mounted during Cover <-> Lyrics horizontal slide) -->
-      <div if="{{sharedPlayActive}}" class="play-overlay-wrap" style="height: {{viewportHeightPx}}px;">
-        <div class="play-float-btn" style="transform: {{sharedPlayTransform}};">
-          <image if="{{isPlaying}}" class="play-float-icon" src="/common/icons/pause.png"></image>
-          <image if="{{!isPlaying}}" class="play-float-icon" src="/common/icons/play.png"></image>
+      <div if="{{sharedPlayActive}}" class="play-overlay-wrap {{isWatch ? 'tw-play-overlay-wrap' : ''}}" style="height: {{viewportHeightPx}}px;">
+        <div class="play-float-btn {{isWatch ? 'tw-play-float-btn' : ''}}" style="transform: {{sharedPlayTransform}};">
+          <image if="{{isPlaying}}" class="play-float-icon {{isWatch ? 'tw-play-float-icon' : ''}}" src="/common/icons/pause.png"></image>
+          <image if="{{!isPlaying}}" class="play-float-icon {{isWatch ? 'tw-play-float-icon' : ''}}" src="/common/icons/play.png"></image>
         </div>
       </div>
     </stack>
 
-    <text if="{{toastText}}" class="toast">{{toastText}}</text>
+    <text if="{{toastText}}" class="toast {{isPill ? 'tp-toast' : (isWatch ? 'tw-toast' : '')}}">{{toastText}}</text>
   </div>
 </template>
 
@@ -285,6 +285,7 @@ const SCREEN_PROFILES = {
   pro: {
     tierClass: 'tier-pro',
     isPill: false,
+    isWatch: false,
     headerHeight: 52,
     defaultScreenH: 480,
     sharedPlayEnabled: true,
@@ -752,6 +753,7 @@ export default {
 
           this.tierClass = profile.tierClass
           this.isPill = profile.isPill
+          this.isWatch = (tier === 'watch')
           this.screenHeightPx = safeH
           this.headerHeightPx = profile.headerHeight
           this.viewportHeightPx = vpH
@@ -2740,98 +2742,98 @@ export default {
   margin-bottom: 22px;
 }
 
-.tier-pill .status-dot {
+.tp-status-dot {
   width: 10px;
   height: 10px;
   border-radius: 5px;
   margin-right: 8px;
 }
 
-.tier-pill .cover-hero {
+.tp-cover-hero {
   padding-left: 26px;
   padding-right: 26px;
 }
 
-.tier-pill .cover-wrap,
-.tier-pill .cover-img,
-.tier-pill .cover-placeholder {
+.tp-cover-wrap,
+.tp-cover-img,
+.tp-cover-placeholder {
   width: 236px;
   height: 236px;
   border-radius: 36px;
 }
 
-.tier-pill .cover-note-icon {
+.tp-cover-note-icon {
   width: 86px;
   height: 86px;
 }
 
-.tier-pill .cover-title {
+.tp-cover-title {
   width: 284px;
   margin-top: 22px;
   font-size: 38px;
 }
 
-.tier-pill .cover-artist {
+.tp-cover-artist {
   width: 280px;
   margin-top: 8px;
   font-size: 26px;
 }
 
-.tier-pill .more-cue-wrap {
+.tp-more-cue-wrap {
   height: 36px;
   padding-bottom: 18px;
 }
 
-.tier-pill .more-cue-pill {
+.tp-more-cue-pill {
   width: 56px;
   height: 6px;
   border-radius: 3px;
 }
 
-.tier-pill .lyric-area {
+.tp-lyric-area {
   padding-left: 26px;
   padding-right: 26px;
   padding-top: 10px;
 }
 
-.tier-pill .lyric-scroll-inner,
-.tier-pill .lyric-prev,
-.tier-pill .lyric-curr,
-.tier-pill .lyric-trans,
-.tier-pill .lyric-next,
-.tier-pill .lyric-next2,
-.tier-pill .lyric-next3,
-.tier-pill .lyric-next4,
-.tier-pill .lyric-next5,
-.tier-pill .lyric-next6 {
+.tp-lyric-scroll-inner,
+.tp-lyric-prev,
+.tp-lyric-curr,
+.tp-lyric-trans,
+.tp-lyric-next,
+.tp-lyric-next2,
+.tp-lyric-next3,
+.tp-lyric-next4,
+.tp-lyric-next5,
+.tp-lyric-next6 {
   width: 284px;
 }
 
-.tier-pill .lyric-prev { font-size: 26px; margin-bottom: 12px; }
-.tier-pill .lyric-curr { font-size: 38px; lines: 3; }
-.tier-pill .lyric-trans { font-size: 25px; margin-top: 10px; }
-.tier-pill .lyric-next { font-size: 28px; margin-top: 18px; }
-.tier-pill .lyric-next2 { font-size: 25px; margin-top: 16px; }
-.tier-pill .lyric-next3 { font-size: 23px; margin-top: 14px; }
-.tier-pill .lyric-next4 { font-size: 22px; margin-top: 14px; }
-.tier-pill .lyric-next5 { font-size: 21px; margin-top: 12px; }
-.tier-pill .lyric-next6 { font-size: 20px; margin-top: 12px; }
+.tp-lyric-prev { font-size: 26px; margin-bottom: 12px; }
+.tp-lyric-curr { font-size: 38px; lines: 3; }
+.tp-lyric-trans { font-size: 25px; margin-top: 10px; }
+.tp-lyric-next { font-size: 28px; margin-top: 18px; }
+.tp-lyric-next2 { font-size: 25px; margin-top: 16px; }
+.tp-lyric-next3 { font-size: 23px; margin-top: 14px; }
+.tp-lyric-next4 { font-size: 22px; margin-top: 14px; }
+.tp-lyric-next5 { font-size: 21px; margin-top: 12px; }
+.tp-lyric-next6 { font-size: 20px; margin-top: 12px; }
 
-.tier-pill .lyrics-controls-bar {
+.tp-lyrics-controls-bar {
   height: 126px;
   padding-left: 26px;
   padding-right: 26px;
   padding-bottom: 30px;
 }
 
-.tier-pill .play-slot-sm,
-.tier-pill .play-ring-sm,
-.tier-pill .play-inner-wrap-sm {
+.tp-play-slot-sm,
+.tp-play-ring-sm,
+.tp-play-inner-wrap-sm {
   width: 96px;
   height: 96px;
 }
 
-.tier-pill .play-arc-sm {
+.tp-play-arc-sm {
   width: 96px;
   height: 96px;
   center-x: 48px;
@@ -2840,104 +2842,104 @@ export default {
   stroke-width: 5px;
 }
 
-.tier-pill .play-inner-btn-sm {
+.tp-play-inner-btn-sm {
   width: 78px;
   height: 78px;
   border-radius: 39px;
 }
 
-.tier-pill .play-icon-sm {
+.tp-play-icon-sm {
   width: 34px;
   height: 34px;
   transform-origin: 17px 17px;
 }
 
-.tier-pill .like-btn {
+.tp-like-btn {
   width: 96px;
   height: 96px;
   border-radius: 48px;
 }
 
-.tier-pill .like-icon {
+.tp-like-icon {
   width: 42px;
   height: 42px;
   transform-origin: 21px 21px;
 }
 
-.tier-pill .more-content {
+.tp-more-content {
   padding-left: 26px;
   padding-right: 26px;
   padding-top: 30px;
   padding-bottom: 42px;
 }
 
-.tier-pill .more-section,
-.tier-pill .more-divider,
-.tier-pill .card-head,
-.tier-pill .more-progress-track,
-.tier-pill .seek-row,
-.tier-pill .sync-pill {
+.tp-more-section,
+.tp-more-divider,
+.tp-card-head,
+.tp-more-progress-track,
+.tp-seek-row,
+.tp-sync-pill {
   width: 284px;
 }
 
-.tier-pill .more-divider {
+.tp-more-divider {
   margin-top: 32px;
   margin-bottom: 32px;
 }
 
-.tier-pill .card-head {
+.tp-card-head {
   height: 38px;
   margin-bottom: 20px;
 }
 
-.tier-pill .card-label { font-size: 26px; }
-.tier-pill .card-value { font-size: 22px; }
+.tp-card-label { font-size: 26px; }
+.tp-card-value { font-size: 22px; }
 
-.tier-pill .more-progress-track,
-.tier-pill .more-progress-fill,
-.tier-pill .vol-fill {
+.tp-more-progress-track,
+.tp-more-progress-fill,
+.tp-vol-fill {
   height: 12px;
   border-radius: 6px;
 }
 
-.tier-pill .more-progress-track {
+.tp-more-progress-track {
   margin-bottom: 22px;
 }
 
-.tier-pill .seek-row {
+.tp-seek-row {
   height: 78px;
 }
 
-.tier-pill .seek-btn {
+.tp-seek-btn {
   width: 132px;
   height: 78px;
   border-radius: 39px;
 }
 
-.tier-pill .seek-text { font-size: 26px; }
+.tp-seek-text { font-size: 26px; }
 
-.tier-pill .vol-icon {
+.tp-vol-icon {
   width: 34px;
   height: 34px;
   transform-origin: 17px 17px;
 }
 
-.tier-pill .sync-pill {
+.tp-sync-pill {
   height: 78px;
   border-radius: 39px;
   margin-top: 40px;
 }
 
-.tier-pill .sync-icon {
+.tp-sync-icon {
   width: 30px;
   height: 30px;
   margin-right: 12px;
   transform-origin: 15px 15px;
 }
 
-.tier-pill .sync-text { font-size: 26px; }
+.tp-sync-text { font-size: 26px; }
 
-.tier-pill .toast {
+.tp-toast {
   left: 38px;
   width: 260px;
   bottom: 240px;
@@ -2948,71 +2950,71 @@ export default {
 
 /* ==================== MULTI-DEVICE: LARGE WATCHES (Redmi Watch 5 / 6 432x514 -> 336x400 CSS) ==================== */
 
-.tier-watch .header {
+.tw-header {
   padding-left: 18px;
   padding-right: 18px;
   padding-top: 6px;
 }
 
-.tier-watch .back-icon {
+.tw-back-icon {
   width: 20px;
   height: 20px;
 }
 
-.tier-watch .header-title,
-.tier-watch .clock-text {
+.tw-header-title,
+.tw-clock-text {
   font-size: 20px;
 }
 
-.tier-watch .cover-wrap,
-.tier-watch .cover-img,
-.tier-watch .cover-placeholder {
+.tw-cover-wrap,
+.tw-cover-img,
+.tw-cover-placeholder {
   width: 146px;
   height: 146px;
   border-radius: 22px;
 }
 
-.tier-watch .cover-note-icon {
+.tw-cover-note-icon {
   width: 52px;
   height: 52px;
 }
 
-.tier-watch .cover-title {
+.tw-cover-title {
   margin-top: 12px;
   font-size: 23px;
 }
 
-.tier-watch .cover-artist {
+.tw-cover-artist {
   margin-top: 4px;
   font-size: 16px;
 }
 
-.tier-watch .cover-controls-bar {
+.tw-cover-controls-bar {
   height: 74px;
   padding-left: 20px;
   padding-right: 20px;
 }
 
-.tier-watch .pill-btn {
+.tw-pill-btn {
   width: 88px;
   height: 54px;
   border-radius: 27px;
 }
 
-.tier-watch .pill-icon {
+.tw-pill-icon {
   width: 24px;
   height: 24px;
   transform-origin: 12px 12px;
 }
 
-.tier-watch .play-slot,
-.tier-watch .play-ring-lg,
-.tier-watch .play-inner-wrap-lg {
+.tw-play-slot,
+.tw-play-ring-lg,
+.tw-play-inner-wrap-lg {
   width: 72px;
   height: 72px;
 }
 
-.tier-watch .play-arc-lg {
+.tw-play-arc-lg {
   width: 72px;
   height: 72px;
   center-x: 36px;
@@ -3021,81 +3023,81 @@ export default {
   stroke-width: 3px;
 }
 
-.tier-watch .play-inner-btn-lg {
+.tw-play-inner-btn-lg {
   width: 58px;
   height: 58px;
   border-radius: 29px;
 }
 
-.tier-watch .play-icon-lg {
+.tw-play-icon-lg {
   width: 24px;
   height: 24px;
   transform-origin: 12px 12px;
 }
 
-.tier-watch .play-overlay-wrap {
+.tw-play-overlay-wrap {
   padding-bottom: 16px;
 }
 
-.tier-watch .play-float-btn {
+.tw-play-float-btn {
   width: 58px;
   height: 58px;
   border-radius: 29px;
 }
 
-.tier-watch .play-float-icon {
+.tw-play-float-icon {
   width: 22px;
   height: 22px;
 }
 
-.tier-watch .more-cue-wrap {
+.tw-more-cue-wrap {
   height: 14px;
 }
 
-.tier-watch .lyric-area {
+.tw-lyric-area {
   padding-left: 20px;
   padding-right: 20px;
   padding-top: 4px;
 }
 
-.tier-watch .lyric-scroll-inner,
-.tier-watch .lyric-prev,
-.tier-watch .lyric-curr,
-.tier-watch .lyric-trans,
-.tier-watch .lyric-next,
-.tier-watch .lyric-next2,
-.tier-watch .lyric-next3,
-.tier-watch .lyric-next4,
-.tier-watch .lyric-next5,
-.tier-watch .lyric-next6 {
+.tw-lyric-scroll-inner,
+.tw-lyric-prev,
+.tw-lyric-curr,
+.tw-lyric-trans,
+.tw-lyric-next,
+.tw-lyric-next2,
+.tw-lyric-next3,
+.tw-lyric-next4,
+.tw-lyric-next5,
+.tw-lyric-next6 {
   width: 296px;
 }
 
-.tier-watch .lyric-prev { font-size: 16px; margin-bottom: 8px; }
-.tier-watch .lyric-curr { font-size: 24px; }
-.tier-watch .lyric-trans { font-size: 15px; margin-top: 5px; }
-.tier-watch .lyric-next { font-size: 18px; margin-top: 11px; }
-.tier-watch .lyric-next2 { font-size: 16px; margin-top: 9px; }
-.tier-watch .lyric-next3 { font-size: 15px; margin-top: 9px; }
-.tier-watch .lyric-next4 { font-size: 14px; margin-top: 8px; }
-.tier-watch .lyric-next5 { font-size: 13px; margin-top: 8px; }
-.tier-watch .lyric-next6 { font-size: 12px; margin-top: 7px; }
+.tw-lyric-prev { font-size: 16px; margin-bottom: 8px; }
+.tw-lyric-curr { font-size: 24px; }
+.tw-lyric-trans { font-size: 15px; margin-top: 5px; }
+.tw-lyric-next { font-size: 18px; margin-top: 11px; }
+.tw-lyric-next2 { font-size: 16px; margin-top: 9px; }
+.tw-lyric-next3 { font-size: 15px; margin-top: 9px; }
+.tw-lyric-next4 { font-size: 14px; margin-top: 8px; }
+.tw-lyric-next5 { font-size: 13px; margin-top: 8px; }
+.tw-lyric-next6 { font-size: 12px; margin-top: 7px; }
 
-.tier-watch .lyrics-controls-bar {
+.tw-lyrics-controls-bar {
   height: 80px;
   padding-left: 20px;
   padding-right: 20px;
   padding-bottom: 16px;
 }
 
-.tier-watch .play-slot-sm,
-.tier-watch .play-ring-sm,
-.tier-watch .play-inner-wrap-sm {
+.tw-play-slot-sm,
+.tw-play-ring-sm,
+.tw-play-inner-wrap-sm {
   width: 58px;
   height: 58px;
 }
 
-.tier-watch .play-arc-sm {
+.tw-play-arc-sm {
   width: 58px;
   height: 58px;
   center-x: 29px;
@@ -3104,103 +3106,103 @@ export default {
   stroke-width: 3px;
 }
 
-.tier-watch .play-inner-btn-sm {
+.tw-play-inner-btn-sm {
   width: 48px;
   height: 48px;
   border-radius: 24px;
 }
 
-.tier-watch .play-icon-sm {
+.tw-play-icon-sm {
   width: 20px;
   height: 20px;
   transform-origin: 10px 10px;
 }
 
-.tier-watch .like-btn {
+.tw-like-btn {
   width: 58px;
   height: 58px;
   border-radius: 29px;
 }
 
-.tier-watch .like-icon {
+.tw-like-icon {
   width: 24px;
   height: 24px;
   transform-origin: 12px 12px;
 }
 
-.tier-watch .more-content {
+.tw-more-content {
   padding-left: 20px;
   padding-right: 20px;
   padding-top: 14px;
   padding-bottom: 14px;
 }
 
-.tier-watch .more-section,
-.tier-watch .more-divider,
-.tier-watch .card-head,
-.tier-watch .more-progress-track,
-.tier-watch .seek-row,
-.tier-watch .vol-row,
-.tier-watch .sync-pill {
+.tw-more-section,
+.tw-more-divider,
+.tw-card-head,
+.tw-more-progress-track,
+.tw-seek-row,
+.tw-vol-row,
+.tw-sync-pill {
   width: 296px;
 }
 
-.tier-watch .more-divider {
+.tw-more-divider {
   margin-top: 14px;
   margin-bottom: 14px;
 }
 
-.tier-watch .card-head {
+.tw-card-head {
   height: 22px;
   margin-bottom: 10px;
 }
 
-.tier-watch .card-label { font-size: 16px; }
-.tier-watch .card-value { font-size: 14px; }
+.tw-card-label { font-size: 16px; }
+.tw-card-value { font-size: 14px; }
 
-.tier-watch .more-progress-track {
+.tw-more-progress-track {
   height: 7px;
   margin-bottom: 12px;
 }
 
-.tier-watch .more-progress-fill,
-.tier-watch .vol-track,
-.tier-watch .vol-fill {
+.tw-more-progress-fill,
+.tw-vol-track,
+.tw-vol-fill {
   height: 7px;
 }
 
-.tier-watch .seek-row,
-.tier-watch .vol-row {
+.tw-seek-row,
+.tw-vol-row {
   height: 46px;
 }
 
-.tier-watch .seek-btn {
+.tw-seek-btn {
   width: 138px;
   height: 46px;
   border-radius: 23px;
 }
 
-.tier-watch .seek-text { font-size: 16px; }
+.tw-seek-text { font-size: 16px; }
 
-.tier-watch .vol-btn {
+.tw-vol-btn {
   width: 62px;
   height: 46px;
   border-radius: 23px;
 }
 
-.tier-watch .vol-track {
+.tw-vol-track {
   width: 144px;
 }
 
-.tier-watch .sync-pill {
+.tw-sync-pill {
   height: 48px;
   border-radius: 24px;
   margin-top: 18px;
 }
 
-.tier-watch .sync-text { font-size: 16px; }
+.tw-sync-text { font-size: 16px; }
 
-.tier-watch .toast {
+.tw-toast {
   bottom: 92px;
   font-size: 14px;
 }
