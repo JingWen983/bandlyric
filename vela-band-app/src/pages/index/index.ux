@@ -19,13 +19,13 @@
       </div>
     </div>
 
-    <!-- Single-page pre-mounted 2D flex stage (no outer <stack>, no position: absolute, no opacity keyframes, explicit bgColor everywhere) -->
+    <!-- Single-page pre-mounted 2D flex stage (no outer <stack>, no opacity keyframes, JS ease-out single-axis transform via official Vela JSON.stringify format) -->
     <div class="viewport" style="background-color: {{bgColor}};">
-      <div class="stage {{stageClass}}" style="background-color: {{bgColor}};">
+      <div class="stage" style="background-color: {{bgColor}}; transform: {{stageTransform}};">
         <!-- Top row: Cover (left, 0px) | Lyrics (right, 336px) -->
         <div
-          class="stage-top-row {{rowClass}}"
-          style="background-color: {{bgColor}}; visibility: {{showTopRow ? 'visible' : 'hidden'}};"
+          class="stage-top-row"
+          style="background-color: {{bgColor}}; visibility: {{showTopRow ? 'visible' : 'hidden'}}; transform: {{rowTransform}};"
         >
           <!-- ==================== VIEW 1: COVER (ORIGIN) ==================== -->
           <div
@@ -49,24 +49,24 @@
               </div>
 
               <div class="cover-controls-bar">
-                <div class="pill-btn {{prevBtnAnim}}" onclick="onPrev">
-                  <image class="pill-icon" src="/common/icons/prev.png"></image>
+                <div class="pill-btn {{prevBtnPressed ? 'btn-pressed' : ''}}" onclick="onPrev">
+                  <image class="pill-icon {{prevIconAnim}}" src="/common/icons/prev.png"></image>
                 </div>
 
-                <div class="play-slot {{coverPlayGlideAnim}}">
+                <div class="play-slot" style="visibility: {{showStaticPlayBtns ? 'visible' : 'hidden'}};">
                   <stack class="play-ring-lg">
                     <progress type="arc" class="play-arc-lg" percent="{{progressPercent}}"></progress>
                     <div class="play-inner-wrap-lg">
-                      <div class="play-inner-btn-lg {{playBtnAnim}}" onclick="onPlayPause">
-                        <image if="{{isPlaying}}" class="play-icon-lg" src="/common/icons/pause.png"></image>
-                        <image if="{{!isPlaying}}" class="play-icon-lg" src="/common/icons/play.png"></image>
+                      <div class="play-inner-btn-lg {{playBtnPressed ? 'btn-pressed' : ''}}" onclick="onPlayPause">
+                        <image if="{{isPlaying}}" class="play-icon-lg {{playIconAnim}}" src="/common/icons/pause.png"></image>
+                        <image if="{{!isPlaying}}" class="play-icon-lg {{playIconAnim}}" src="/common/icons/play.png"></image>
                       </div>
                     </div>
                   </stack>
                 </div>
 
-                <div class="pill-btn {{nextBtnAnim}}" onclick="onNext">
-                  <image class="pill-icon" src="/common/icons/next.png"></image>
+                <div class="pill-btn {{nextBtnPressed ? 'btn-pressed' : ''}}" onclick="onNext">
+                  <image class="pill-icon {{nextIconAnim}}" src="/common/icons/next.png"></image>
                 </div>
               </div>
 
@@ -104,21 +104,24 @@
 
               <!-- Bottom bar: Play/Pause (left) & Favorite Heart (right) -->
               <div class="lyrics-controls-bar">
-                <div class="play-slot-sm {{lyricsPlayGlideAnim}}">
+                <div class="play-slot-sm" style="visibility: {{showStaticPlayBtns ? 'visible' : 'hidden'}};">
                   <stack class="play-ring-sm">
                     <progress type="arc" class="play-arc-sm" percent="{{progressPercent}}"></progress>
                     <div class="play-inner-wrap-sm">
-                      <div class="play-inner-btn-sm {{playBtnAnim}}" onclick="onPlayPause">
-                        <image if="{{isPlaying}}" class="play-icon-sm" src="/common/icons/pause.png"></image>
-                        <image if="{{!isPlaying}}" class="play-icon-sm" src="/common/icons/play.png"></image>
+                      <div class="play-inner-btn-sm {{playBtnPressed ? 'btn-pressed' : ''}}" onclick="onPlayPause">
+                        <image if="{{isPlaying}}" class="play-icon-sm {{playIconAnim}}" src="/common/icons/pause.png"></image>
+                        <image if="{{!isPlaying}}" class="play-icon-sm {{playIconAnim}}" src="/common/icons/play.png"></image>
                       </div>
                     </div>
                   </stack>
                 </div>
 
-                <div class="like-btn {{isLiked ? 'like-btn-active' : ''}} {{likeBtnAnim}}" onclick="onToggleLike">
-                  <image if="{{isLiked}}" class="like-icon" src="/common/icons/heart_filled.png"></image>
-                  <image if="{{!isLiked}}" class="like-icon" src="/common/icons/heart_outline.png"></image>
+                <div
+                  class="like-btn {{isLiked ? (likeBtnPressed ? 'like-btn-active-press' : 'like-btn-active') : (likeBtnPressed ? 'btn-pressed' : '')}}"
+                  onclick="onToggleLike"
+                >
+                  <image if="{{isLiked}}" class="like-icon {{likeIconAnim}}" src="/common/icons/heart_filled.png"></image>
+                  <image if="{{!isLiked}}" class="like-icon {{likeIconAnim}}" src="/common/icons/heart_outline.png"></image>
                 </div>
               </div>
             </div>
@@ -145,10 +148,10 @@
                 <div class="more-progress-fill" style="width: {{progressPercent}}%;"></div>
               </div>
               <div class="seek-row">
-                <div class="seek-btn {{seekBackAnim}}" onclick="onSeekBack">
+                <div class="seek-btn {{seekBackPressed ? 'btn-pressed' : ''}}" onclick="onSeekBack">
                   <text class="seek-text">-15s</text>
                 </div>
-                <div class="seek-btn {{seekFwdAnim}}" onclick="onSeekForward">
+                <div class="seek-btn {{seekFwdPressed ? 'btn-pressed' : ''}}" onclick="onSeekForward">
                   <text class="seek-text">+15s</text>
                 </div>
               </div>
@@ -161,25 +164,48 @@
                 <text class="card-value">{{volumeText}}</text>
               </div>
               <div class="vol-row">
-                <div class="vol-btn {{volDownAnim}}" onclick="onVolumeDown">
-                  <image class="vol-icon" src="/common/icons/vol_down.png"></image>
+                <div class="vol-btn {{volDownPressed ? 'btn-pressed' : ''}}" onclick="onVolumeDown">
+                  <image class="vol-icon {{volDownIconAnim}}" src="/common/icons/vol_down.png"></image>
                 </div>
                 <div class="vol-track">
                   <div class="vol-fill" style="width: {{volumeBarPct}}%;"></div>
                 </div>
-                <div class="vol-btn {{volUpAnim}}" onclick="onVolumeUp">
-                  <image class="vol-icon" src="/common/icons/vol_up.png"></image>
+                <div class="vol-btn {{volUpPressed ? 'btn-pressed' : ''}}" onclick="onVolumeUp">
+                  <image class="vol-icon {{volUpIconAnim}}" src="/common/icons/vol_up.png"></image>
                 </div>
               </div>
             </div>
 
             <!-- Manual Sync Action Pill -->
-            <div class="sync-pill {{syncBtnAnim}}" onclick="onRequestSync">
-              <image class="sync-icon" src="/common/icons/sync.png"></image>
+            <div class="sync-pill {{syncBtnPressed ? 'sync-pill-pressed' : ''}}" onclick="onRequestSync">
+              <image class="sync-icon {{syncIconAnim}}" src="/common/icons/sync.png"></image>
               <text class="sync-text">刷新同步</text>
             </div>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- Single shared-element Play/Pause float during Cover <-> Lyrics horizontal transitions (no arc during move, pure translateX + size morph) -->
+    <div
+      if="{{sharedPlayActive}}"
+      class="shared-play-fixed"
+      style="transform: {{sharedPlayTransform}};"
+    >
+      <div
+        class="shared-play-circle"
+        style="width: {{sharedPlaySize}}px; height: {{sharedPlaySize}}px; border-radius: {{sharedPlayRadius}}px;"
+      >
+        <image
+          if="{{isPlaying}}"
+          style="width: {{sharedIconSize}}px; height: {{sharedIconSize}}px;"
+          src="/common/icons/pause.png"
+        ></image>
+        <image
+          if="{{!isPlaying}}"
+          style="width: {{sharedIconSize}}px; height: {{sharedIconSize}}px;"
+          src="/common/icons/play.png"
+        ></image>
       </div>
     </div>
 
@@ -203,11 +229,32 @@ const COVER_DIR = 'internal://cache'
 const DEFAULT_BG_COLOR = '#000000'
 
 // Transition & gesture anti-mis-trigger tuning
-const TRANSITION_MS = 280
+const TRANSITION_MS = 260
+const FRAME_INTERVAL_MS = 16
+const START_DELAY_MS = 16
 const EXIT_COOLDOWN_AFTER_RETURN_MS = 520
 const SWIPE_ENTER_THRESHOLD_PX = 38
 const SWIPE_EXIT_THRESHOLD_PX = 56
 const AXIS_DOMINANCE_RATIO = 1.25
+
+const SHARED_PLAY_TRAVEL_X = -116
+const SHARED_PLAY_SIZE_LG = 68
+const SHARED_PLAY_SIZE_SM = 55
+const SHARED_ICON_SIZE_LG = 30
+const SHARED_ICON_SIZE_SM = 24
+
+function makeTranslateX(px) {
+  return JSON.stringify({ translateX: Math.round(px) + 'px' })
+}
+
+function makeTranslateY(px) {
+  return JSON.stringify({ translateY: Math.round(px) + 'px' })
+}
+
+function easeOutCubic(t) {
+  const inv = 1 - t
+  return 1 - inv * inv * inv
+}
 
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 let b64Table = null
@@ -239,7 +286,8 @@ let touchStartY = 0
 let lastTouchX = 0
 let lastTouchY = 0
 let enteredCoverTs = 0
-let transitionTimer = null
+let startDelayTimer = null
+let animFrameTimer = null
 let clockTickCounter = 0
 
 let lyricParity = false
@@ -247,12 +295,11 @@ let prevParity = false
 let playParity = false
 let nextParity = false
 let likeParity = false
-let seekBackParity = false
-let seekFwdParity = false
 let volDownParity = false
 let volUpParity = false
 let syncParity = false
 let btnResetTimers = {}
+let iconResetTimers = {}
 
 function formatClockNow() {
   const now = new Date()
@@ -419,24 +466,37 @@ export default {
     viewMode: 'cover',
     headerTitle: 'BandLyric',
     isTransitioning: false,
-    stageClass: 'stage-at-top',
-    rowClass: 'row-at-cover',
+    stageTransform: '{"translateY":"0px"}',
+    rowTransform: '{"translateX":"0px"}',
     showTopRow: true,
     showMoreRow: false,
-    coverPlayGlideAnim: '',
-    lyricsPlayGlideAnim: '',
+    showStaticPlayBtns: true,
+    sharedPlayActive: false,
+    sharedPlayTransform: '{"translateX":"0px"}',
+    sharedPlaySize: 68,
+    sharedPlayRadius: 34,
+    sharedIconSize: 30,
 
-    // Micro-interaction animation classes
+    // Press highlight state (safe static rounded bg color swap)
+    prevBtnPressed: false,
+    playBtnPressed: false,
+    nextBtnPressed: false,
+    likeBtnPressed: false,
+    seekBackPressed: false,
+    seekFwdPressed: false,
+    volDownPressed: false,
+    volUpPressed: false,
+    syncBtnPressed: false,
+
+    // Inner-icon-only micro-interaction classes (no background, explicit center transform-origin)
     lyricLineAnim: '',
-    prevBtnAnim: '',
-    playBtnAnim: '',
-    nextBtnAnim: '',
-    likeBtnAnim: '',
-    seekBackAnim: '',
-    seekFwdAnim: '',
-    volDownAnim: '',
-    volUpAnim: '',
-    syncBtnAnim: '',
+    prevIconAnim: '',
+    playIconAnim: '',
+    nextIconAnim: '',
+    likeIconAnim: '',
+    volDownIconAnim: '',
+    volUpIconAnim: '',
+    syncIconAnim: '',
 
     // App data state
     bgColor: DEFAULT_BG_COLOR,
@@ -509,14 +569,15 @@ export default {
       clearTimeout(this.toastTimer)
       this.toastTimer = null
     }
-    if (transitionTimer) {
-      clearTimeout(transitionTimer)
-      transitionTimer = null
-    }
+    this.clearTransitionTimers()
     for (const k in btnResetTimers) {
       if (btnResetTimers[k]) clearTimeout(btnResetTimers[k])
     }
     btnResetTimers = {}
+    for (const j in iconResetTimers) {
+      if (iconResetTimers[j]) clearTimeout(iconResetTimers[j])
+    }
+    iconResetTimers = {}
     try {
       brightness.setKeepScreenOn({ keepScreenOn: false })
     } catch (e) {
@@ -569,78 +630,128 @@ export default {
     this.transitionTo('lyrics')
   },
 
+  clearTransitionTimers() {
+    if (startDelayTimer) {
+      clearTimeout(startDelayTimer)
+      startDelayTimer = null
+    }
+    if (animFrameTimer) {
+      clearInterval(animFrameTimer)
+      animFrameTimer = null
+    }
+  },
+
+  updateSharedPlayFrame(progressToLyrics) {
+    const p = Math.min(1, Math.max(0, progressToLyrics))
+    const x = SHARED_PLAY_TRAVEL_X * p
+    const size = Math.round(SHARED_PLAY_SIZE_LG + (SHARED_PLAY_SIZE_SM - SHARED_PLAY_SIZE_LG) * p)
+    const icon = Math.round(SHARED_ICON_SIZE_LG + (SHARED_ICON_SIZE_SM - SHARED_ICON_SIZE_LG) * p)
+    this.sharedPlayTransform = makeTranslateX(x)
+    this.sharedPlaySize = size
+    this.sharedPlayRadius = Math.round(size / 2)
+    this.sharedIconSize = icon
+  },
+
   transitionTo(target) {
     const from = this.viewMode
     if (this.isTransitioning || from === target) return
 
+    this.clearTransitionTimers()
     this.resetTouchState()
     this.isTransitioning = true
     this.haptic()
     this.updateHeaderTitle(target)
 
-    if (from === 'cover' && target === 'lyrics') {
-      this.showTopRow = true
-      this.showMoreRow = false
-      this.stageClass = 'stage-at-top'
-      this.rowClass = 'row-slide-to-lyrics'
-      this.coverPlayGlideAnim = ''
-      this.lyricsPlayGlideAnim = 'glide-play-to-lyrics'
-    } else if (from === 'lyrics' && target === 'cover') {
-      this.showTopRow = true
-      this.showMoreRow = false
-      this.stageClass = 'stage-at-top'
-      this.rowClass = 'row-slide-to-cover'
-      this.coverPlayGlideAnim = 'glide-play-to-cover'
-      this.lyricsPlayGlideAnim = ''
-    } else if (from === 'cover' && target === 'more') {
-      this.showTopRow = true
-      this.showMoreRow = true
-      this.rowClass = 'row-at-cover'
-      this.stageClass = 'stage-slide-to-more'
-      this.coverPlayGlideAnim = ''
-      this.lyricsPlayGlideAnim = ''
-    } else if (from === 'more' && target === 'cover') {
-      this.showTopRow = true
-      this.showMoreRow = true
-      this.rowClass = 'row-at-cover'
-      this.stageClass = 'stage-slide-to-top'
-      this.coverPlayGlideAnim = ''
-      this.lyricsPlayGlideAnim = ''
-    } else {
+    const isHoriz = (from === 'cover' && target === 'lyrics') || (from === 'lyrics' && target === 'cover')
+    const isVert = (from === 'cover' && target === 'more') || (from === 'more' && target === 'cover')
+    if (!isHoriz && !isVert) {
       this.settleView(target)
       return
     }
 
-    if (transitionTimer) clearTimeout(transitionTimer)
-    transitionTimer = setTimeout(() => {
-      transitionTimer = null
-      this.settleView(target)
-    }, TRANSITION_MS)
+    // Prepare exact starting frame & visibility BEFORE starting JS ease-out ticks
+    if (isHoriz) {
+      const toLyrics = target === 'lyrics'
+      const startX = toLyrics ? 0 : -336
+      const endX = toLyrics ? -336 : 0
+      const startP = toLyrics ? 0 : 1
+      const endP = toLyrics ? 1 : 0
+
+      this.showTopRow = true
+      this.showMoreRow = false
+      this.stageTransform = makeTranslateY(0)
+      this.rowTransform = makeTranslateX(startX)
+      // Hide static Play/Pause buttons on both panels and mount the single shared-element float
+      this.showStaticPlayBtns = false
+      this.updateSharedPlayFrame(startP)
+      this.sharedPlayActive = true
+
+      // Wait one tick so the float & starting frame are painted before motion begins
+      startDelayTimer = setTimeout(() => {
+        startDelayTimer = null
+        const startTs = Date.now()
+        animFrameTimer = setInterval(() => {
+          const t = Math.min(1, (Date.now() - startTs) / TRANSITION_MS)
+          const eased = easeOutCubic(t)
+          this.rowTransform = makeTranslateX(startX + (endX - startX) * eased)
+          this.updateSharedPlayFrame(startP + (endP - startP) * eased)
+          if (t >= 1) {
+            this.settleView(target)
+          }
+        }, FRAME_INTERVAL_MS)
+      }, START_DELAY_MS)
+    } else {
+      const toMore = target === 'more'
+      const startY = toMore ? 0 : -428
+      const endY = toMore ? -428 : 0
+
+      // Ensure both top row and More row are visible BEFORE the first animated frame (fixes More->Cover snap)
+      this.showTopRow = true
+      this.showMoreRow = true
+      this.showStaticPlayBtns = true
+      this.sharedPlayActive = false
+      this.rowTransform = makeTranslateX(0)
+      this.stageTransform = makeTranslateY(startY)
+
+      startDelayTimer = setTimeout(() => {
+        startDelayTimer = null
+        const startTs = Date.now()
+        animFrameTimer = setInterval(() => {
+          const t = Math.min(1, (Date.now() - startTs) / TRANSITION_MS)
+          const eased = easeOutCubic(t)
+          this.stageTransform = makeTranslateY(startY + (endY - startY) * eased)
+          if (t >= 1) {
+            this.settleView(target)
+          }
+        }, FRAME_INTERVAL_MS)
+      }, START_DELAY_MS)
+    }
   },
 
   settleView(target) {
+    this.clearTransitionTimers()
     this.viewMode = target
     this.updateHeaderTitle(target)
     if (target === 'cover') {
-      this.stageClass = 'stage-at-top'
-      this.rowClass = 'row-at-cover'
+      this.stageTransform = makeTranslateY(0)
+      this.rowTransform = makeTranslateX(0)
       this.showTopRow = true
       this.showMoreRow = false
       // Cooldown protects against immediate accidental exit right after returning from lyrics
       enteredCoverTs = Date.now()
     } else if (target === 'lyrics') {
-      this.stageClass = 'stage-at-top'
-      this.rowClass = 'row-at-lyrics'
+      this.stageTransform = makeTranslateY(0)
+      this.rowTransform = makeTranslateX(-336)
       this.showTopRow = true
       this.showMoreRow = false
     } else {
-      this.stageClass = 'stage-at-more'
-      this.rowClass = 'row-at-cover'
+      this.stageTransform = makeTranslateY(-428)
+      this.rowTransform = makeTranslateX(0)
       this.showTopRow = false
       this.showMoreRow = true
     }
-    this.coverPlayGlideAnim = ''
-    this.lyricsPlayGlideAnim = ''
+    this.sharedPlayActive = false
+    this.showStaticPlayBtns = true
     this.isTransitioning = false
   },
 
@@ -738,13 +849,21 @@ export default {
 
   // -------------------- Micro-interaction Pulse Helpers --------------------
 
-  pulseButton(propName, parityFlagName, clsA, clsB, durationMs) {
-    const nextClass = parityFlagName ? clsA : clsB
-    this[propName] = nextClass
+  flashPress(propName, durationMs) {
+    this[propName] = true
     if (btnResetTimers[propName]) clearTimeout(btnResetTimers[propName])
     btnResetTimers[propName] = setTimeout(() => {
-      this[propName] = ''
+      this[propName] = false
       btnResetTimers[propName] = null
+    }, durationMs || 150)
+  },
+
+  pulseIcon(propName, parityFlag, clsA, clsB, durationMs) {
+    this[propName] = parityFlag ? clsA : clsB
+    if (iconResetTimers[propName]) clearTimeout(iconResetTimers[propName])
+    iconResetTimers[propName] = setTimeout(() => {
+      this[propName] = ''
+      iconResetTimers[propName] = null
     }, durationMs || 180)
   },
 
@@ -1124,7 +1243,7 @@ export default {
       this.isLiked = data.isLiked
       if (becameLiked) {
         likeParity = !likeParity
-        this.pulseButton('likeBtnAnim', likeParity, 'heart-pop-a', 'heart-pop-b', 280)
+        this.pulseIcon('likeIconAnim', likeParity, 'heart-icon-pop-a', 'heart-icon-pop-b', 260)
       }
     }
     if (typeof data.canLike === 'boolean') {
@@ -1160,7 +1279,7 @@ export default {
       this.isLiked = data.isLiked
       if (becameLiked) {
         likeParity = !likeParity
-        this.pulseButton('likeBtnAnim', likeParity, 'heart-pop-a', 'heart-pop-b', 280)
+        this.pulseIcon('likeIconAnim', likeParity, 'heart-icon-pop-a', 'heart-icon-pop-b', 260)
       }
     }
     if (data.message) {
@@ -1240,16 +1359,18 @@ export default {
   onPrev() {
     if (this.isTransitioning) return
     this.haptic()
+    this.flashPress('prevBtnPressed', 150)
     prevParity = !prevParity
-    this.pulseButton('prevBtnAnim', prevParity, 'btn-press-a', 'btn-press-b', 180)
+    this.pulseIcon('prevIconAnim', prevParity, 'icon-tap-a', 'icon-tap-b', 180)
     this.sendCommand('prev', null, true)
   },
 
   onPlayPause() {
     if (this.isTransitioning) return
     this.haptic()
+    this.flashPress('playBtnPressed', 150)
     playParity = !playParity
-    this.pulseButton('playBtnAnim', playParity, 'btn-press-a', 'btn-press-b', 180)
+    this.pulseIcon('playIconAnim', playParity, 'icon-tap-a', 'icon-tap-b', 180)
     const prevPlaying = this.isPlaying
     this.isPlaying = !prevPlaying
     this.anchorTs = Date.now()
@@ -1261,24 +1382,25 @@ export default {
   onNext() {
     if (this.isTransitioning) return
     this.haptic()
+    this.flashPress('nextBtnPressed', 150)
     nextParity = !nextParity
-    this.pulseButton('nextBtnAnim', nextParity, 'btn-press-a', 'btn-press-b', 180)
+    this.pulseIcon('nextIconAnim', nextParity, 'icon-tap-a', 'icon-tap-b', 180)
     this.sendCommand('next', null, true)
   },
 
   onToggleLike() {
     if (this.isTransitioning) return
     this.haptic()
+    this.flashPress('likeBtnPressed', 160)
     likeParity = !likeParity
-    this.pulseButton('likeBtnAnim', likeParity, 'heart-pop-a', 'heart-pop-b', 280)
+    this.pulseIcon('likeIconAnim', likeParity, 'heart-icon-pop-a', 'heart-icon-pop-b', 260)
     this.sendCommand('toggle_like', null, true)
   },
 
   onSeekBack() {
     if (this.isTransitioning) return
     this.haptic()
-    seekBackParity = !seekBackParity
-    this.pulseButton('seekBackAnim', seekBackParity, 'btn-press-a', 'btn-press-b', 180)
+    this.flashPress('seekBackPressed', 150)
     this.positionMs = Math.max(0, this.positionMs - 15000)
     this.anchorTs = Date.now()
     this.updateProgressUI()
@@ -1289,8 +1411,7 @@ export default {
   onSeekForward() {
     if (this.isTransitioning) return
     this.haptic()
-    seekFwdParity = !seekFwdParity
-    this.pulseButton('seekFwdAnim', seekFwdParity, 'btn-press-a', 'btn-press-b', 180)
+    this.flashPress('seekFwdPressed', 150)
     const nextPos = this.positionMs + 15000
     this.positionMs = this.durationMs > 0 ? Math.min(this.durationMs, nextPos) : nextPos
     this.anchorTs = Date.now()
@@ -1302,24 +1423,27 @@ export default {
   onVolumeDown() {
     if (this.isTransitioning) return
     this.haptic()
+    this.flashPress('volDownPressed', 150)
     volDownParity = !volDownParity
-    this.pulseButton('volDownAnim', volDownParity, 'btn-press-a', 'btn-press-b', 180)
+    this.pulseIcon('volDownIconAnim', volDownParity, 'icon-tap-a', 'icon-tap-b', 180)
     this.sendCommand('volume_down', null, true)
   },
 
   onVolumeUp() {
     if (this.isTransitioning) return
     this.haptic()
+    this.flashPress('volUpPressed', 150)
     volUpParity = !volUpParity
-    this.pulseButton('volUpAnim', volUpParity, 'btn-press-a', 'btn-press-b', 180)
+    this.pulseIcon('volUpIconAnim', volUpParity, 'icon-tap-a', 'icon-tap-b', 180)
     this.sendCommand('volume_up', null, true)
   },
 
   onRequestSync() {
     if (this.isTransitioning) return
     this.haptic()
+    this.flashPress('syncBtnPressed', 150)
     syncParity = !syncParity
-    this.pulseButton('syncBtnAnim', syncParity, 'btn-press-a', 'btn-press-b', 180)
+    this.pulseIcon('syncIconAnim', syncParity, 'icon-tap-a', 'icon-tap-b', 180)
     this.showToast('正在同步…')
     this.sendCommand('request_sync', null, true)
   }
@@ -1443,7 +1567,7 @@ export default {
 
 .cover-hero {
   width: 336px;
-  height: 320px;
+  height: 324px;
   flex-shrink: 0;
   flex-direction: column;
   justify-content: center;
@@ -1527,6 +1651,8 @@ export default {
 .pill-icon {
   width: 28px;
   height: 28px;
+  transform: scale(1);
+  transform-origin: 14px 14px;
 }
 
 .play-slot {
@@ -1576,11 +1702,13 @@ export default {
 .play-icon-lg {
   width: 30px;
   height: 30px;
+  transform: scale(1);
+  transform-origin: 15px 15px;
 }
 
 .more-cue-wrap {
   width: 336px;
-  height: 20px;
+  height: 16px;
   flex-shrink: 0;
   justify-content: center;
   align-items: center;
@@ -1669,7 +1797,7 @@ export default {
   align-items: center;
   padding-left: 18px;
   padding-right: 18px;
-  padding-bottom: 22px;
+  padding-bottom: 26px;
 }
 
 .play-slot-sm {
@@ -1719,6 +1847,8 @@ export default {
 .play-icon-sm {
   width: 24px;
   height: 24px;
+  transform: scale(1);
+  transform-origin: 12px 12px;
 }
 
 .like-btn {
@@ -1732,12 +1862,18 @@ export default {
 }
 
 .like-btn-active {
-  background-color: rgba(255, 77, 109, 0.32);
+  background-color: rgba(255, 77, 109, 0.34);
+}
+
+.like-btn-active-press {
+  background-color: rgba(255, 77, 109, 0.52);
 }
 
 .like-icon {
   width: 30px;
   height: 30px;
+  transform: scale(1);
+  transform-origin: 15px 15px;
 }
 
 /* ==================== VIEW 3: MORE ==================== */
@@ -1841,6 +1977,8 @@ export default {
 .vol-icon {
   width: 24px;
   height: 24px;
+  transform: scale(1);
+  transform-origin: 12px 12px;
 }
 
 .vol-track {
@@ -1870,12 +2008,43 @@ export default {
   width: 22px;
   height: 22px;
   margin-right: 10px;
+  transform: scale(1);
+  transform-origin: 11px 11px;
 }
 
 .sync-text {
   font-size: 18px;
   font-weight: bold;
   color: #ffffff;
+}
+
+/* Safe press highlights (keep border-radius + rgba geometry static) */
+
+.btn-pressed {
+  background-color: rgba(255, 255, 255, 0.30);
+}
+
+.sync-pill-pressed {
+  background-color: rgba(255, 255, 255, 0.28);
+}
+
+/* ==================== SHARED-ELEMENT PLAY/PAUSE FLOAT ==================== */
+
+.shared-play-fixed {
+  position: fixed;
+  left: 134px;
+  top: 386px;
+  width: 68px;
+  height: 68px;
+  background-color: transparent;
+  justify-content: center;
+  align-items: center;
+}
+
+.shared-play-circle {
+  background-color: rgba(255, 255, 255, 0.20);
+  justify-content: center;
+  align-items: center;
 }
 
 /* ==================== TOAST ==================== */
@@ -1893,65 +2062,7 @@ export default {
   text-align: center;
 }
 
-/* ==================== VELA SAFE SINGLE-AXIS 2D STAGE ANIMATIONS (pre-mounted, zero opacity, explicit bgColor) ==================== */
-
-.stage-at-top {
-  transform: translateY(0px);
-}
-
-.stage-at-more {
-  transform: translateY(-428px);
-}
-
-.row-at-cover {
-  transform: translateX(0px);
-}
-
-.row-at-lyrics {
-  transform: translateX(-336px);
-}
-
-.row-slide-to-lyrics {
-  animation-name: rowToLyrics;
-  animation-duration: 280ms;
-  animation-timing-function: ease-out;
-  animation-iteration-count: 1;
-}
-
-.row-slide-to-cover {
-  animation-name: rowToCover;
-  animation-duration: 280ms;
-  animation-timing-function: ease-out;
-  animation-iteration-count: 1;
-}
-
-.stage-slide-to-more {
-  animation-name: stageToMore;
-  animation-duration: 280ms;
-  animation-timing-function: ease-out;
-  animation-iteration-count: 1;
-}
-
-.stage-slide-to-top {
-  animation-name: stageToTop;
-  animation-duration: 280ms;
-  animation-timing-function: ease-out;
-  animation-iteration-count: 1;
-}
-
-.glide-play-to-lyrics {
-  animation-name: playGlideFromCenter;
-  animation-duration: 280ms;
-  animation-timing-function: ease-out;
-  animation-iteration-count: 1;
-}
-
-.glide-play-to-cover {
-  animation-name: playGlideFromLeft;
-  animation-duration: 280ms;
-  animation-timing-function: ease-out;
-  animation-iteration-count: 1;
-}
+/* ==================== VELA SAFE MICRO-INTERACTIONS (inner icons only, explicit center transform-origin) ==================== */
 
 .lyric-anim-a {
   animation-name: lyricRiseA;
@@ -1967,62 +2078,38 @@ export default {
   animation-iteration-count: 1;
 }
 
-.btn-press-a {
-  animation-name: btnPressA;
+.icon-tap-a {
+  transform: scale(1);
+  animation-name: iconTapA;
   animation-duration: 160ms;
   animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 
-.btn-press-b {
-  animation-name: btnPressB;
+.icon-tap-b {
+  transform: scale(1);
+  animation-name: iconTapB;
   animation-duration: 160ms;
   animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 
-.heart-pop-a {
-  animation-name: heartPopA;
+.heart-icon-pop-a {
+  transform: scale(1);
+  transform-origin: 15px 15px;
+  animation-name: heartIconPopA;
   animation-duration: 240ms;
   animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 
-.heart-pop-b {
-  animation-name: heartPopB;
+.heart-icon-pop-b {
+  transform: scale(1);
+  transform-origin: 15px 15px;
+  animation-name: heartIconPopB;
   animation-duration: 240ms;
   animation-timing-function: ease-out;
   animation-iteration-count: 1;
-}
-
-@keyframes rowToLyrics {
-  0% { transform: translateX(0px); }
-  100% { transform: translateX(-336px); }
-}
-
-@keyframes rowToCover {
-  0% { transform: translateX(-336px); }
-  100% { transform: translateX(0px); }
-}
-
-@keyframes stageToMore {
-  0% { transform: translateY(0px); }
-  100% { transform: translateY(-428px); }
-}
-
-@keyframes stageToTop {
-  0% { transform: translateY(-428px); }
-  100% { transform: translateY(0px); }
-}
-
-@keyframes playGlideFromCenter {
-  0% { transform: translateX(36px); }
-  100% { transform: translateX(0px); }
-}
-
-@keyframes playGlideFromLeft {
-  0% { transform: translateX(-36px); }
-  100% { transform: translateX(0px); }
 }
 
 @keyframes lyricRiseA {
@@ -2035,27 +2122,27 @@ export default {
   100% { transform: translateY(0px); }
 }
 
-@keyframes btnPressA {
+@keyframes iconTapA {
   0% { transform: scale(1); }
-  45% { transform: scale(0.92); }
+  45% { transform: scale(0.86); }
   100% { transform: scale(1); }
 }
 
-@keyframes btnPressB {
+@keyframes iconTapB {
   0% { transform: scale(1); }
-  45% { transform: scale(0.92); }
+  45% { transform: scale(0.86); }
   100% { transform: scale(1); }
 }
 
-@keyframes heartPopA {
-  0% { transform: scale(0.88); }
-  45% { transform: scale(1.16); }
+@keyframes heartIconPopA {
+  0% { transform: scale(0.86); }
+  45% { transform: scale(1.20); }
   100% { transform: scale(1); }
 }
 
-@keyframes heartPopB {
-  0% { transform: scale(0.88); }
-  45% { transform: scale(1.16); }
+@keyframes heartIconPopB {
+  0% { transform: scale(0.86); }
+  45% { transform: scale(1.20); }
   100% { transform: scale(1); }
 }
 </style>
