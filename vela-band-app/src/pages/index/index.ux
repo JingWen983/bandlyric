@@ -8,7 +8,7 @@
     @touchend="onGestureTouchEnd"
   >
     <!-- Persistent Top Header (52px) -->
-    <div class="header">
+    <div class="header" style="background-color: {{bgColor}};">
       <div class="header-left" onclick="onHeaderBack">
         <image class="back-icon" src="/common/icons/back.png"></image>
         <text class="header-title">{{headerTitle}}</text>
@@ -19,17 +19,19 @@
       </div>
     </div>
 
-    <!-- Single-page spatial stack (336x428) hosting all 3 views & shared-element overlay -->
-    <stack class="body-stack">
-      <!-- ==================== VIEW 1: COVER (ORIGIN) ==================== -->
-      <div
-        if="{{showCoverLayer}}"
-        class="layer {{coverAnimClass}}"
-        @swipe="onGestureSwipe"
-        @touchstart="onGestureTouchStart"
-        @touchmove="onGestureTouchMove"
-        @touchend="onGestureTouchEnd"
-      >
+    <!-- Single-page 3-view flex layout (no outer <stack>, no position: absolute, explicit bgColor to prevent Vela white screen) -->
+
+    <!-- ==================== VIEW 1: COVER (ORIGIN) ==================== -->
+    <div
+      if="{{viewMode === 'cover'}}"
+      class="view-container"
+      style="background-color: {{bgColor}};"
+      @swipe="onGestureSwipe"
+      @touchstart="onGestureTouchStart"
+      @touchmove="onGestureTouchMove"
+      @touchend="onGestureTouchEnd"
+    >
+      <div class="cover-body {{viewAnimClass}}" style="background-color: {{bgColor}};">
         <div class="cover-hero" onclick="onTapCoverHero">
           <div class="cover-wrap">
             <image if="{{coverUri}}" class="cover-img" src="{{coverUri}}"></image>
@@ -45,24 +47,22 @@
           <div class="pill-btn {{prevBtnAnim}}" onclick="onPrev">
             <image class="pill-icon" src="/common/icons/prev.png"></image>
           </div>
-          <!-- Static spacer reserves center slot; button itself is positioned explicitly below -->
-          <div class="play-slot-spacer"></div>
+
+          <div class="play-slot {{playGlideAnim}}">
+            <stack class="play-ring-lg">
+              <progress type="arc" class="play-arc-lg" percent="{{progressPercent}}"></progress>
+              <div class="play-inner-wrap-lg">
+                <div class="play-inner-btn-lg {{playBtnAnim}}" onclick="onPlayPause">
+                  <image if="{{isPlaying}}" class="play-icon-lg" src="/common/icons/pause.png"></image>
+                  <image if="{{!isPlaying}}" class="play-icon-lg" src="/common/icons/play.png"></image>
+                </div>
+              </div>
+            </stack>
+          </div>
+
           <div class="pill-btn {{nextBtnAnim}}" onclick="onNext">
             <image class="pill-icon" src="/common/icons/next.png"></image>
           </div>
-        </div>
-
-        <!-- Static interactive Play/Pause button on Cover view (hidden only while shared element morphs) -->
-        <div if="{{showCoverPlayBtn}}" class="cover-play-pos">
-          <stack class="play-ring-lg">
-            <progress type="arc" class="play-arc-lg" percent="{{progressPercent}}"></progress>
-            <div class="play-inner-wrap-lg">
-              <div class="play-inner-btn-lg {{playBtnAnim}}" onclick="onPlayPause">
-                <image if="{{isPlaying}}" class="play-icon-lg" src="/common/icons/pause.png"></image>
-                <image if="{{!isPlaying}}" class="play-icon-lg" src="/common/icons/play.png"></image>
-              </div>
-            </div>
-          </stack>
         </div>
 
         <!-- Subtle bottom pill hinting "More" page below -->
@@ -70,16 +70,19 @@
           <div class="more-cue-pill"></div>
         </div>
       </div>
+    </div>
 
-      <!-- ==================== VIEW 2: LYRICS (RIGHT OF COVER) ==================== -->
-      <div
-        if="{{showLyricsLayer}}"
-        class="layer {{lyricsAnimClass}}"
-        @swipe="onGestureSwipe"
-        @touchstart="onGestureTouchStart"
-        @touchmove="onGestureTouchMove"
-        @touchend="onGestureTouchEnd"
-      >
+    <!-- ==================== VIEW 2: LYRICS (RIGHT OF COVER) ==================== -->
+    <div
+      if="{{viewMode === 'lyrics'}}"
+      class="view-container"
+      style="background-color: {{bgColor}};"
+      @swipe="onGestureSwipe"
+      @touchstart="onGestureTouchStart"
+      @touchmove="onGestureTouchMove"
+      @touchend="onGestureTouchEnd"
+    >
+      <div class="lyrics-body {{viewAnimClass}}" style="background-color: {{bgColor}};">
         <div
           class="lyric-area"
           @swipe="onGestureSwipe"
@@ -95,97 +98,84 @@
           <text class="lyric-far">{{next2Line}}</text>
         </div>
 
-        <!-- Static interactive Play/Pause (left) on Lyrics view (hidden only while shared element morphs) -->
-        <div if="{{showLyricsPlayBtn}}" class="lyrics-play-pos">
-          <stack class="play-ring-sm">
-            <progress type="arc" class="play-arc-sm" percent="{{progressPercent}}"></progress>
-            <div class="play-inner-wrap-sm">
-              <div class="play-inner-btn-sm {{playBtnAnim}}" onclick="onPlayPause">
-                <image if="{{isPlaying}}" class="play-icon-sm" src="/common/icons/pause.png"></image>
-                <image if="{{!isPlaying}}" class="play-icon-sm" src="/common/icons/play.png"></image>
+        <!-- Bottom bar: Play/Pause (left) & Favorite Heart (right) -->
+        <div class="lyrics-controls-bar">
+          <div class="play-slot-sm {{playGlideAnim}}">
+            <stack class="play-ring-sm">
+              <progress type="arc" class="play-arc-sm" percent="{{progressPercent}}"></progress>
+              <div class="play-inner-wrap-sm">
+                <div class="play-inner-btn-sm {{playBtnAnim}}" onclick="onPlayPause">
+                  <image if="{{isPlaying}}" class="play-icon-sm" src="/common/icons/pause.png"></image>
+                  <image if="{{!isPlaying}}" class="play-icon-sm" src="/common/icons/play.png"></image>
+                </div>
               </div>
-            </div>
-          </stack>
-        </div>
+            </stack>
+          </div>
 
-        <!-- Favorite Heart button (right) on Lyrics view -->
-        <div class="lyrics-like-pos">
           <div class="like-btn {{isLiked ? 'like-btn-active' : ''}} {{likeBtnAnim}}" onclick="onToggleLike">
             <image if="{{isLiked}}" class="like-icon" src="/common/icons/heart_filled.png"></image>
             <image if="{{!isLiked}}" class="like-icon" src="/common/icons/heart_outline.png"></image>
           </div>
         </div>
       </div>
+    </div>
 
-      <!-- ==================== VIEW 3: MORE (BELOW COVER) ==================== -->
-      <div
-        if="{{showMoreLayer}}"
-        class="layer {{moreAnimClass}}"
-        @swipe="onGestureSwipe"
-        @touchstart="onGestureTouchStart"
-        @touchmove="onGestureTouchMove"
-        @touchend="onGestureTouchEnd"
-      >
-        <div class="more-content">
-          <!-- Progress & Seek Card -->
-          <div class="more-card">
-            <div class="card-head">
-              <text class="card-label">播放进度</text>
-              <text class="card-value">{{posText}} / {{durText}}</text>
-            </div>
-            <div class="more-progress-track">
-              <div class="more-progress-fill" style="width: {{progressPercent}}%;"></div>
-            </div>
-            <div class="seek-row">
-              <div class="seek-btn {{seekBackAnim}}" onclick="onSeekBack">
-                <text class="seek-text">-15s</text>
-              </div>
-              <div class="seek-btn {{seekFwdAnim}}" onclick="onSeekForward">
-                <text class="seek-text">+15s</text>
-              </div>
-            </div>
+    <!-- ==================== VIEW 3: MORE (BELOW COVER) ==================== -->
+    <div
+      if="{{viewMode === 'more'}}"
+      class="view-container"
+      style="background-color: {{bgColor}};"
+      @swipe="onGestureSwipe"
+      @touchstart="onGestureTouchStart"
+      @touchmove="onGestureTouchMove"
+      @touchend="onGestureTouchEnd"
+    >
+      <div class="more-content {{viewAnimClass}}" style="background-color: {{bgColor}};">
+        <!-- Progress & Seek Card -->
+        <div class="more-card">
+          <div class="card-head">
+            <text class="card-label">播放进度</text>
+            <text class="card-value">{{posText}} / {{durText}}</text>
           </div>
-
-          <!-- Volume Control Card -->
-          <div class="more-card">
-            <div class="card-head">
-              <text class="card-label">手机音量</text>
-              <text class="card-value">{{volumeText}}</text>
-            </div>
-            <div class="vol-row">
-              <div class="vol-btn {{volDownAnim}}" onclick="onVolumeDown">
-                <image class="vol-icon" src="/common/icons/vol_down.png"></image>
-              </div>
-              <div class="vol-track">
-                <div class="vol-fill" style="width: {{volumeBarPct}}%;"></div>
-              </div>
-              <div class="vol-btn {{volUpAnim}}" onclick="onVolumeUp">
-                <image class="vol-icon" src="/common/icons/vol_up.png"></image>
-              </div>
-            </div>
+          <div class="more-progress-track">
+            <div class="more-progress-fill" style="width: {{progressPercent}}%;"></div>
           </div>
-
-          <!-- Manual Sync Action Pill -->
-          <div class="sync-pill {{syncBtnAnim}}" onclick="onRequestSync">
-            <image class="sync-icon" src="/common/icons/sync.png"></image>
-            <text class="sync-text">刷新同步</text>
+          <div class="seek-row">
+            <div class="seek-btn {{seekBackAnim}}" onclick="onSeekBack">
+              <text class="seek-text">-15s</text>
+            </div>
+            <div class="seek-btn {{seekFwdAnim}}" onclick="onSeekForward">
+              <text class="seek-text">+15s</text>
+            </div>
           </div>
         </div>
-      </div>
 
-      <!-- ==================== SHARED-ELEMENT PLAY/PAUSE FLOAT ==================== -->
-      <div if="{{sharedPlayActive}}" class="shared-play-wrap {{sharedPlayAnimClass}}">
-        <stack class="play-ring-lg">
-          <progress type="arc" class="play-arc-lg" percent="{{progressPercent}}"></progress>
-          <div class="play-inner-wrap-lg">
-            <div class="play-inner-btn-lg">
-              <image if="{{isPlaying}}" class="play-icon-lg" src="/common/icons/pause.png"></image>
-              <image if="{{!isPlaying}}" class="play-icon-lg" src="/common/icons/play.png"></image>
+        <!-- Volume Control Card -->
+        <div class="more-card">
+          <div class="card-head">
+            <text class="card-label">手机音量</text>
+            <text class="card-value">{{volumeText}}</text>
+          </div>
+          <div class="vol-row">
+            <div class="vol-btn {{volDownAnim}}" onclick="onVolumeDown">
+              <image class="vol-icon" src="/common/icons/vol_down.png"></image>
+            </div>
+            <div class="vol-track">
+              <div class="vol-fill" style="width: {{volumeBarPct}}%;"></div>
+            </div>
+            <div class="vol-btn {{volUpAnim}}" onclick="onVolumeUp">
+              <image class="vol-icon" src="/common/icons/vol_up.png"></image>
             </div>
           </div>
-        </stack>
+        </div>
+
+        <!-- Manual Sync Action Pill -->
+        <div class="sync-pill {{syncBtnAnim}}" onclick="onRequestSync">
+          <image class="sync-icon" src="/common/icons/sync.png"></image>
+          <text class="sync-text">刷新同步</text>
+        </div>
       </div>
-    </stack>
+    </div>
 
     <text if="{{toastText}}" class="toast">{{toastText}}</text>
   </div>
@@ -207,7 +197,7 @@ const COVER_DIR = 'internal://cache'
 const DEFAULT_BG_COLOR = '#000000'
 
 // Transition & gesture anti-mis-trigger tuning
-const TRANSITION_MS = 260
+const TRANSITION_MS = 240
 const EXIT_COOLDOWN_AFTER_RETURN_MS = 520
 const SWIPE_ENTER_THRESHOLD_PX = 38
 const SWIPE_EXIT_THRESHOLD_PX = 56
@@ -423,16 +413,8 @@ export default {
     viewMode: 'cover',
     headerTitle: 'BandLyric',
     isTransitioning: false,
-    showCoverLayer: true,
-    showLyricsLayer: false,
-    showMoreLayer: false,
-    coverAnimClass: '',
-    lyricsAnimClass: '',
-    moreAnimClass: '',
-    sharedPlayActive: false,
-    sharedPlayAnimClass: '',
-    showCoverPlayBtn: true,
-    showLyricsPlayBtn: false,
+    viewAnimClass: '',
+    playGlideAnim: '',
 
     // Micro-interaction animation classes
     lyricLineAnim: '',
@@ -584,54 +566,24 @@ export default {
     this.resetTouchState()
     this.isTransitioning = true
     this.haptic()
+    this.viewMode = target
     this.updateHeaderTitle(target)
 
     if (from === 'cover' && target === 'lyrics') {
-      this.showCoverLayer = true
-      this.showLyricsLayer = true
-      this.showMoreLayer = false
-      this.coverAnimClass = 'anim-exit-left'
-      this.lyricsAnimClass = 'anim-enter-right'
-      // Activate single shared-element Play/Pause button morphing from center -> left
-      this.showCoverPlayBtn = false
-      this.showLyricsPlayBtn = false
-      this.sharedPlayActive = true
-      this.sharedPlayAnimClass = 'shared-play-to-lyrics'
+      this.viewAnimClass = 'anim-in-right'
+      this.playGlideAnim = 'glide-play-to-lyrics'
     } else if (from === 'lyrics' && target === 'cover') {
-      this.showCoverLayer = true
-      this.showLyricsLayer = true
-      this.showMoreLayer = false
-      this.coverAnimClass = 'anim-enter-left'
-      this.lyricsAnimClass = 'anim-exit-right'
-      // Reverse shared-element Play/Pause morph from left -> center
-      this.showCoverPlayBtn = false
-      this.showLyricsPlayBtn = false
-      this.sharedPlayActive = true
-      this.sharedPlayAnimClass = 'shared-play-to-cover'
+      this.viewAnimClass = 'anim-in-left'
+      this.playGlideAnim = 'glide-play-to-cover'
     } else if (from === 'cover' && target === 'more') {
-      this.showCoverLayer = true
-      this.showLyricsLayer = false
-      this.showMoreLayer = true
-      this.coverAnimClass = 'anim-exit-top'
-      this.lyricsAnimClass = ''
-      this.moreAnimClass = 'anim-enter-bottom'
-      this.sharedPlayActive = false
-      this.showCoverPlayBtn = true
-      this.showLyricsPlayBtn = false
+      this.viewAnimClass = 'anim-in-bottom'
+      this.playGlideAnim = ''
     } else if (from === 'more' && target === 'cover') {
-      this.showCoverLayer = true
-      this.showLyricsLayer = false
-      this.showMoreLayer = true
-      this.coverAnimClass = 'anim-enter-top'
-      this.lyricsAnimClass = ''
-      this.moreAnimClass = 'anim-exit-bottom'
-      this.sharedPlayActive = false
-      this.showCoverPlayBtn = true
-      this.showLyricsPlayBtn = false
+      this.viewAnimClass = 'anim-in-top'
+      this.playGlideAnim = ''
     } else {
-      // Safety fallback
-      this.settleView(target)
-      return
+      this.viewAnimClass = ''
+      this.playGlideAnim = ''
     }
 
     if (transitionTimer) clearTimeout(transitionTimer)
@@ -644,16 +596,8 @@ export default {
   settleView(target) {
     this.viewMode = target
     this.updateHeaderTitle(target)
-    this.showCoverLayer = target === 'cover'
-    this.showLyricsLayer = target === 'lyrics'
-    this.showMoreLayer = target === 'more'
-    this.coverAnimClass = ''
-    this.lyricsAnimClass = ''
-    this.moreAnimClass = ''
-    this.sharedPlayActive = false
-    this.sharedPlayAnimClass = ''
-    this.showCoverPlayBtn = target === 'cover'
-    this.showLyricsPlayBtn = target === 'lyrics'
+    this.viewAnimClass = ''
+    this.playGlideAnim = ''
     this.isTransitioning = false
     if (target === 'cover') {
       // Cooldown protects against immediate accidental exit right after returning from lyrics
@@ -1367,6 +1311,7 @@ export default {
   flex-direction: row;
   align-items: center;
   margin-right: 8px;
+  background-color: transparent;
 }
 
 .back-icon {
@@ -1409,25 +1354,26 @@ export default {
   color: #ffffff;
 }
 
-.body-stack {
-  width: 336px;
-  height: 428px;
-}
-
-.layer {
-  position: absolute;
-  left: 0px;
-  top: 0px;
+.view-container {
   width: 336px;
   height: 428px;
   flex-direction: column;
+  background-color: #000000;
 }
 
 /* ==================== VIEW 1: COVER ==================== */
 
+.cover-body {
+  width: 336px;
+  height: 428px;
+  flex-direction: column;
+  justify-content: space-between;
+  background-color: #000000;
+}
+
 .cover-hero {
   width: 336px;
-  height: 320px;
+  flex: 1;
   flex-direction: column;
   justify-content: center;
   align-items: center;
@@ -1487,11 +1433,8 @@ export default {
 }
 
 .cover-controls-bar {
-  position: absolute;
-  left: 0px;
-  top: 326px;
   width: 336px;
-  height: 84px;
+  height: 88px;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
@@ -1513,30 +1456,18 @@ export default {
   height: 28px;
 }
 
-.play-slot-spacer {
+.play-slot {
   width: 84px;
   height: 84px;
-}
-
-.cover-play-pos {
-  position: absolute;
-  left: 126px;
-  top: 326px;
-  width: 84px;
-  height: 84px;
-}
-
-.shared-play-wrap {
-  position: absolute;
-  left: 126px;
-  top: 326px;
-  width: 84px;
-  height: 84px;
+  background-color: transparent;
+  justify-content: center;
+  align-items: center;
 }
 
 .play-ring-lg {
   width: 84px;
   height: 84px;
+  background-color: transparent;
 }
 
 .play-arc-lg {
@@ -1574,11 +1505,8 @@ export default {
 }
 
 .more-cue-wrap {
-  position: absolute;
-  left: 0px;
-  top: 416px;
   width: 336px;
-  height: 10px;
+  height: 20px;
   justify-content: center;
   align-items: center;
 }
@@ -1587,23 +1515,28 @@ export default {
   width: 32px;
   height: 4px;
   border-radius: 2px;
-  background-color: rgba(255, 255, 255, 0.24);
+  background-color: rgba(255, 255, 255, 0.26);
 }
 
 /* ==================== VIEW 2: LYRICS (LEFT-ALIGNED) ==================== */
 
-.lyric-area {
-  position: absolute;
-  left: 0px;
-  top: 0px;
+.lyrics-body {
   width: 336px;
-  height: 322px;
+  height: 428px;
+  flex-direction: column;
+  justify-content: space-between;
+  background-color: #000000;
+}
+
+.lyric-area {
+  width: 336px;
+  flex: 1;
   flex-direction: column;
   justify-content: center;
   align-items: flex-start;
   padding-left: 18px;
   padding-right: 18px;
-  padding-top: 6px;
+  padding-top: 8px;
 }
 
 .lyric-far {
@@ -1650,17 +1583,29 @@ export default {
   margin-bottom: 4px;
 }
 
-.lyrics-play-pos {
-  position: absolute;
-  left: 18px;
-  top: 334px;
+.lyrics-controls-bar {
+  width: 336px;
+  height: 94px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding-left: 18px;
+  padding-right: 18px;
+  padding-bottom: 22px;
+}
+
+.play-slot-sm {
   width: 68px;
   height: 68px;
+  background-color: transparent;
+  justify-content: center;
+  align-items: center;
 }
 
 .play-ring-sm {
   width: 68px;
   height: 68px;
+  background-color: transparent;
 }
 
 .play-arc-sm {
@@ -1697,14 +1642,6 @@ export default {
   height: 24px;
 }
 
-.lyrics-like-pos {
-  position: absolute;
-  right: 18px;
-  top: 334px;
-  width: 68px;
-  height: 68px;
-}
-
 .like-btn {
   width: 68px;
   height: 68px;
@@ -1733,7 +1670,8 @@ export default {
   padding-left: 16px;
   padding-right: 16px;
   padding-top: 14px;
-  padding-bottom: 18px;
+  padding-bottom: 20px;
+  background-color: #000000;
 }
 
 .more-card {
@@ -1741,7 +1679,10 @@ export default {
   border-radius: 22px;
   background-color: rgba(255, 255, 255, 0.10);
   flex-direction: column;
-  padding: 16px 18px 16px 18px;
+  padding-left: 18px;
+  padding-right: 18px;
+  padding-top: 16px;
+  padding-bottom: 16px;
 }
 
 .card-head {
@@ -1870,88 +1811,60 @@ export default {
   text-align: center;
 }
 
-/* ==================== VELA KEYFRAME ANIMATIONS (explicit 0% & 100%, transform + opacity only) ==================== */
+/* ==================== VELA SAFE KEYFRAME ANIMATIONS (single transform, ease-out, explicit bgColor, zero opacity on view containers) ==================== */
 
-.anim-enter-right {
-  animation-name: slideEnterRight;
-  animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+.anim-in-right {
+  animation-name: slideInRight;
+  animation-duration: 220ms;
+  animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 
-.anim-exit-left {
-  animation-name: slideExitLeft;
-  animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+.anim-in-left {
+  animation-name: slideInLeft;
+  animation-duration: 220ms;
+  animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 
-.anim-enter-left {
-  animation-name: slideEnterLeft;
-  animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+.anim-in-bottom {
+  animation-name: slideInBottom;
+  animation-duration: 220ms;
+  animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 
-.anim-exit-right {
-  animation-name: slideExitRight;
-  animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+.anim-in-top {
+  animation-name: slideInTop;
+  animation-duration: 220ms;
+  animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 
-.anim-enter-bottom {
-  animation-name: slideEnterBottom;
-  animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+.glide-play-to-lyrics {
+  animation-name: playGlideFromCenter;
+  animation-duration: 240ms;
+  animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 
-.anim-exit-top {
-  animation-name: slideExitTop;
-  animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
-  animation-iteration-count: 1;
-}
-
-.anim-enter-top {
-  animation-name: slideEnterTop;
-  animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
-  animation-iteration-count: 1;
-}
-
-.anim-exit-bottom {
-  animation-name: slideExitBottom;
-  animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
-  animation-iteration-count: 1;
-}
-
-.shared-play-to-lyrics {
-  animation-name: playMorphToLyrics;
-  animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
-  animation-iteration-count: 1;
-}
-
-.shared-play-to-cover {
-  animation-name: playMorphToCover;
-  animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+.glide-play-to-cover {
+  animation-name: playGlideFromLeft;
+  animation-duration: 240ms;
+  animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 
 .lyric-anim-a {
   animation-name: lyricRiseA;
-  animation-duration: 230ms;
+  animation-duration: 200ms;
   animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 
 .lyric-anim-b {
   animation-name: lyricRiseB;
-  animation-duration: 230ms;
+  animation-duration: 200ms;
   animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
@@ -1972,76 +1885,56 @@ export default {
 
 .heart-pop-a {
   animation-name: heartPopA;
-  animation-duration: 260ms;
+  animation-duration: 240ms;
   animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 
 .heart-pop-b {
   animation-name: heartPopB;
-  animation-duration: 260ms;
+  animation-duration: 240ms;
   animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 
-@keyframes slideEnterRight {
-  0% { transform: translateX(336px); opacity: 0.4; }
-  100% { transform: translateX(0px); opacity: 1; }
+@keyframes slideInRight {
+  0% { transform: translateX(64px); }
+  100% { transform: translateX(0px); }
 }
 
-@keyframes slideExitLeft {
-  0% { transform: translateX(0px); opacity: 1; }
-  100% { transform: translateX(-336px); opacity: 0.4; }
+@keyframes slideInLeft {
+  0% { transform: translateX(-64px); }
+  100% { transform: translateX(0px); }
 }
 
-@keyframes slideEnterLeft {
-  0% { transform: translateX(-336px); opacity: 0.4; }
-  100% { transform: translateX(0px); opacity: 1; }
+@keyframes slideInBottom {
+  0% { transform: translateY(52px); }
+  100% { transform: translateY(0px); }
 }
 
-@keyframes slideExitRight {
-  0% { transform: translateX(0px); opacity: 1; }
-  100% { transform: translateX(336px); opacity: 0.4; }
+@keyframes slideInTop {
+  0% { transform: translateY(-52px); }
+  100% { transform: translateY(0px); }
 }
 
-@keyframes slideEnterBottom {
-  0% { transform: translateY(428px); opacity: 0.4; }
-  100% { transform: translateY(0px); opacity: 1; }
+@keyframes playGlideFromCenter {
+  0% { transform: translateX(52px); }
+  100% { transform: translateX(0px); }
 }
 
-@keyframes slideExitTop {
-  0% { transform: translateY(0px); opacity: 1; }
-  100% { transform: translateY(-428px); opacity: 0.4; }
-}
-
-@keyframes slideEnterTop {
-  0% { transform: translateY(-428px); opacity: 0.4; }
-  100% { transform: translateY(0px); opacity: 1; }
-}
-
-@keyframes slideExitBottom {
-  0% { transform: translateY(0px); opacity: 1; }
-  100% { transform: translateY(428px); opacity: 0.4; }
-}
-
-@keyframes playMorphToLyrics {
-  0% { transform: translateX(0px) scale(1); opacity: 1; }
-  100% { transform: translateX(-116px) scale(0.81); opacity: 1; }
-}
-
-@keyframes playMorphToCover {
-  0% { transform: translateX(-116px) scale(0.81); opacity: 1; }
-  100% { transform: translateX(0px) scale(1); opacity: 1; }
+@keyframes playGlideFromLeft {
+  0% { transform: translateX(-52px); }
+  100% { transform: translateX(0px); }
 }
 
 @keyframes lyricRiseA {
-  0% { transform: translateY(8px); opacity: 0.35; }
-  100% { transform: translateY(0px); opacity: 1; }
+  0% { transform: translateY(6px); }
+  100% { transform: translateY(0px); }
 }
 
 @keyframes lyricRiseB {
-  0% { transform: translateY(8px); opacity: 0.35; }
-  100% { transform: translateY(0px); opacity: 1; }
+  0% { transform: translateY(6px); }
+  100% { transform: translateY(0px); }
 }
 
 @keyframes btnPressA {
@@ -2057,14 +1950,14 @@ export default {
 }
 
 @keyframes heartPopA {
-  0% { transform: scale(0.86); }
-  45% { transform: scale(1.18); }
+  0% { transform: scale(0.88); }
+  45% { transform: scale(1.16); }
   100% { transform: scale(1); }
 }
 
 @keyframes heartPopB {
-  0% { transform: scale(0.86); }
-  45% { transform: scale(1.18); }
+  0% { transform: scale(0.88); }
+  45% { transform: scale(1.16); }
   100% { transform: scale(1); }
 }
 </style>
