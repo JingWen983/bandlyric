@@ -52,8 +52,10 @@
     <string name="diag_copy">复制诊断信息</string>
     <string name="diag_copy_summary">复制到剪贴板，便于排查收藏与手环通信</string>
     <string name="diag_placeholder">服务未连接，请先开启通知使用权</string>
+    <string name="diag_binding">已授权通知使用权，正在请求系统绑定监听服务…\n若长期停留，请在系统设置中关闭后重新开启一次</string>
 
     <string name="msg_need_permission">请先开启通知使用权</string>
+    <string name="msg_service_binding">通知使用权已开启，正在等待监听服务连接，请稍候</string>
     <string name="msg_connect_requested">正在连接并拉起手环端</string>
     <string name="msg_resend_requested">已重新排队发送当前歌曲</string>
     <string name="msg_diag_copied">已复制诊断信息</string>

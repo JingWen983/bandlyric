@@ -1,16 +1,21 @@
 package com.bandlyric.app
 
+import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,13 +62,30 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(isNotificationListenerEnabled(context))
             }
             val diagPlaceholder = stringResource(R.string.diag_placeholder)
-            var diagnosticText by remember(diagPlaceholder) {
-                mutableStateOf(MediaMonitorService.instance?.buildDiagnosticReport() ?: diagPlaceholder)
+            val diagBinding = stringResource(R.string.diag_binding)
+            var diagnosticText by remember(diagPlaceholder, diagBinding) {
+                mutableStateOf(
+                    MediaMonitorService.instance?.buildDiagnosticReport()
+                        ?: if (permissionGranted) diagBinding else diagPlaceholder,
+                )
+            }
+
+            fun refreshPermissionAndService() {
+                val granted = isNotificationListenerEnabled(context) || MediaMonitorService.serviceConnected.value
+                permissionGranted = granted
+                if (granted && MediaMonitorService.instance == null) {
+                    requestListenerRebind(context)
+                }
+                diagnosticText = MediaMonitorService.instance?.buildDiagnosticReport()
+                    ?: if (granted) diagBinding else diagPlaceholder
+            }
+
+            LaunchedEffect(serviceConnected) {
+                refreshPermissionAndService()
             }
 
             LifecycleResumeEffect(Unit) {
-                permissionGranted = isNotificationListenerEnabled(context)
-                diagnosticText = MediaMonitorService.instance?.buildDiagnosticReport() ?: diagPlaceholder
+                refreshPermissionAndService()
                 onPauseOrDispose { }
             }
 
@@ -78,6 +100,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val msgNeedPermission = stringResource(R.string.msg_need_permission)
+            val msgServiceBinding = stringResource(R.string.msg_service_binding)
             val msgPermOpenFailed = stringResource(R.string.perm_open_failed)
             val msgConnectRequested = stringResource(R.string.msg_connect_requested)
             val msgResendRequested = stringResource(R.string.msg_resend_requested)
@@ -87,6 +110,17 @@ class MainActivity : ComponentActivity() {
             fun showMessage(text: String) {
                 scope.launch {
                     snackbarHostState.showSnackbar(text)
+                }
+            }
+
+            fun handleMissingService() {
+                val granted = isNotificationListenerEnabled(context)
+                permissionGranted = granted
+                if (granted) {
+                    requestListenerRebind(context)
+                    showMessage(msgServiceBinding)
+                } else {
+                    showMessage(msgNeedPermission)
                 }
             }
 
@@ -125,7 +159,7 @@ class MainActivity : ComponentActivity() {
                             svc.connectBand(launchApp = true)
                             showMessage(msgConnectRequested)
                         } else {
-                            showMessage(msgNeedPermission)
+                            handleMissingService()
                         }
                     },
                     onResendSong = {
@@ -134,7 +168,7 @@ class MainActivity : ComponentActivity() {
                             svc.resendCurrentSong()
                             showMessage(msgResendRequested)
                         } else {
-                            showMessage(msgNeedPermission)
+                            handleMissingService()
                         }
                     },
                     onMediaAction = { action ->
@@ -142,7 +176,7 @@ class MainActivity : ComponentActivity() {
                         if (svc != null) {
                             svc.handleRemoteCommand(action)
                         } else {
-                            showMessage(msgNeedPermission)
+                            handleMissingService()
                         }
                     },
                     onSendCoverChange = { enabled ->
@@ -171,7 +205,49 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isNotificationListenerEnabled(context: Context): Boolean {
-        return NotificationManagerCompat.getEnabledListenerPackages(context)
-            .contains(context.packageName)
+        val component = ComponentName(context, MediaMonitorService::class.java)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            try {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                if (nm != null && nm.isNotificationListenerAccessGranted(component)) {
+                    return true
+                }
+            } catch (_: Throwable) {
+                // Fall through to legacy checks
+            }
+        }
+
+        try {
+            if (NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)) {
+                return true
+            }
+        } catch (_: Throwable) {
+            // Fall through to Settings.Secure check
+        }
+
+        return try {
+            val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+            if (flat.isNullOrBlank()) {
+                false
+            } else {
+                flat.split(':').any { entry ->
+                    val cn = ComponentName.unflattenFromString(entry)
+                    cn == component || cn?.packageName == context.packageName
+                }
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun requestListenerRebind(context: Context) {
+        try {
+            NotificationListenerService.requestRebind(
+                ComponentName(context, MediaMonitorService::class.java),
+            )
+        } catch (_: Throwable) {
+            // Ignore on restricted ROM states
+        }
     }
 }
