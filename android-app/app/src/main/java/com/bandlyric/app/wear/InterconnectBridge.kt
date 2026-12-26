@@ -252,7 +252,7 @@ class XiaomiInterconnectBridge : InterconnectBridge {
 
     private fun requestPermission(aApi: AuthApi, id: String, launchApp: Boolean) {
         try {
-            aApi.requestPermission(id, arrayOf(Permission.DEVICE_MANAGER))
+            aApi.requestPermission(id, Permission.DEVICE_MANAGER)
                 .addOnSuccessListener {
                     stateText = "请在小米运动健康中允许授权"
                     emitStatus()
