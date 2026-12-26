@@ -101,6 +101,7 @@
                 <text class="lyric-next">{{nextLine}}</text>
                 <text class="lyric-next2">{{next2Line}}</text>
                 <text class="lyric-next3">{{next3Line}}</text>
+                <text class="lyric-next4">{{next4Line}}</text>
               </div>
             </div>
 
@@ -509,6 +510,7 @@ export default {
     nextLine: '',
     next2Line: '',
     next3Line: '',
+    next4Line: '',
     progressPercent: 0,
     posText: '00:00',
     durText: '00:00',
@@ -1060,6 +1062,7 @@ export default {
       this.nextLine = ''
       this.next2Line = ''
       this.next3Line = ''
+      this.next4Line = ''
       this.resetCoverTransfer('', 0, 'jpg')
       this.clearCoverUi()
       this.updateProgressUI()
@@ -1081,6 +1084,7 @@ export default {
       this.nextLine = ''
       this.next2Line = ''
       this.next3Line = ''
+      this.next4Line = ''
       this.resetCoverTransfer(this.songId, 0, 'jpg')
       if (!data.hasCover) {
         this.clearCoverUi()
@@ -1242,6 +1246,7 @@ export default {
       this.nextLine = ''
       this.next2Line = ''
       this.next3Line = ''
+      this.next4Line = ''
     } else {
       this.syncLyricLine()
     }
@@ -1363,6 +1368,7 @@ export default {
       this.nextLine = idx + 1 < lyricLines.length ? (lyricLines[idx + 1].text || '') : ''
       this.next2Line = idx + 2 < lyricLines.length ? (lyricLines[idx + 2].text || '') : ''
       this.next3Line = idx + 3 < lyricLines.length ? (lyricLines[idx + 3].text || '') : ''
+      this.next4Line = idx + 4 < lyricLines.length ? (lyricLines[idx + 4].text || '') : ''
     } else {
       this.prevLine = ''
       this.currLine = lyricLines[0].text || ''
@@ -1370,6 +1376,7 @@ export default {
       this.nextLine = lyricLines.length > 1 ? (lyricLines[1].text || '') : ''
       this.next2Line = lyricLines.length > 2 ? (lyricLines[2].text || '') : ''
       this.next3Line = lyricLines.length > 3 ? (lyricLines[3].text || '') : ''
+      this.next4Line = lyricLines.length > 4 ? (lyricLines[4].text || '') : ''
     }
     if (this.viewMode === 'lyrics' && prevIdx >= 0) {
       this.triggerLyricLineAnim(direction)
@@ -1785,14 +1792,14 @@ export default {
   flex-direction: column;
   justify-content: flex-start;
   align-items: flex-start;
-  padding-left: 12px;
-  padding-right: 12px;
-  padding-top: 16px;
+  padding-left: 18px;
+  padding-right: 18px;
+  padding-top: 4px;
   background-color: #000000;
 }
 
 .lyric-scroll-inner {
-  width: 312px;
+  width: 300px;
   flex-shrink: 0;
   flex-direction: column;
   justify-content: flex-start;
@@ -1801,17 +1808,17 @@ export default {
 }
 
 .lyric-prev {
-  width: 312px;
+  width: 300px;
   font-size: 20px;
   color: rgba(255, 255, 255, 0.44);
   text-align: left;
   lines: 1;
   text-overflow: ellipsis;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .lyric-curr {
-  width: 312px;
+  width: 300px;
   font-size: 30px;
   font-weight: bold;
   color: #ffffff;
@@ -1821,39 +1828,49 @@ export default {
 }
 
 .lyric-trans {
-  width: 312px;
-  font-size: 19px;
+  width: 300px;
+  font-size: 18px;
   color: rgba(255, 255, 255, 0.74);
   text-align: left;
   lines: 1;
   text-overflow: ellipsis;
-  margin-top: 6px;
+  margin-top: 5px;
 }
 
 .lyric-next {
-  width: 312px;
+  width: 300px;
   font-size: 21px;
-  color: rgba(255, 255, 255, 0.52);
+  color: rgba(255, 255, 255, 0.54);
   text-align: left;
   lines: 2;
   text-overflow: ellipsis;
-  margin-top: 14px;
+  margin-top: 12px;
 }
 
 .lyric-next2 {
-  width: 312px;
-  font-size: 18px;
-  color: rgba(255, 255, 255, 0.34);
+  width: 300px;
+  font-size: 19px;
+  color: rgba(255, 255, 255, 0.36);
   text-align: left;
   lines: 1;
   text-overflow: ellipsis;
-  margin-top: 10px;
+  margin-top: 11px;
 }
 
 .lyric-next3 {
-  width: 312px;
+  width: 300px;
+  font-size: 17px;
+  color: rgba(255, 255, 255, 0.24);
+  text-align: left;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-top: 11px;
+}
+
+.lyric-next4 {
+  width: 300px;
   font-size: 16px;
-  color: rgba(255, 255, 255, 0.20);
+  color: rgba(255, 255, 255, 0.16);
   text-align: left;
   lines: 1;
   text-overflow: ellipsis;
