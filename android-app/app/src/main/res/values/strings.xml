@@ -13,6 +13,15 @@
     <string name="perm_missing">未开启，点击前往系统设置授权</string>
     <string name="perm_open_failed">无法打开系统通知使用权设置</string>
 
+    <string name="battery_title">后台保活（忽略电池优化）</string>
+    <string name="battery_granted">已开启，熄屏或切后台时保持实时传输</string>
+    <string name="battery_missing">未开启，建议允许后台无限制运行以防 HyperOS 冻结传输</string>
+    <string name="battery_open_failed">无法打开电池优化设置，请在系统设置中手动允许</string>
+
+    <string name="fgs_channel_name">后台歌词同步</string>
+    <string name="fgs_channel_desc">保持 BandLyric 在后台与小米手环 9 Pro 实时同步歌词和封面</string>
+    <string name="fgs_title_idle">BandLyric 后台同步中</string>
+
     <string name="wear_title_prefix">小米手环 9 Pro</string>
     <string name="wear_waiting_service">等待监听服务启动</string>
     <string name="wear_btn_connect">连接并拉起手环</string>

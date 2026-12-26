@@ -1,8 +1,13 @@
 package com.bandlyric.app.service
 
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.MediaMetadata
@@ -10,12 +15,16 @@ import android.media.Rating
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import androidx.core.app.NotificationCompat
+import com.bandlyric.app.MainActivity
+import com.bandlyric.app.R
 import com.bandlyric.app.data.BandLyricPrefs
 import com.bandlyric.app.lyric.LyricInfoParser
 import com.bandlyric.app.media.CoverCompressor
@@ -46,6 +55,10 @@ class MediaMonitorService : NotificationListenerService() {
     private var lastFullSyncElapsedMs: Long = 0L
     private var lastSnapshot: NowPlayingSnapshot? = null
 
+    private var foregroundStarted: Boolean = false
+    private var lastNotificationKey: String = ""
+    private var lastWearReconnectElapsedMs: Long = 0L
+
     private val pendingMetadataSync = Runnable {
         syncAll(forceFull = false)
     }
@@ -75,6 +88,13 @@ class MediaMonitorService : NotificationListenerService() {
     private val periodicCalibration = object : Runnable {
         override fun run() {
             val ctrl = activeController
+            if (!wearBridge.currentStatus().ready) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastWearReconnectElapsedMs >= WEAR_RECONNECT_INTERVAL_MS) {
+                    lastWearReconnectElapsedMs = now
+                    wearBridge.connect(launchApp = false)
+                }
+            }
             if (ctrl != null && isPlaying(ctrl.playbackState)) {
                 syncPlaybackStateOnly()
             }
@@ -91,13 +111,22 @@ class MediaMonitorService : NotificationListenerService() {
         }
         wearBridge.setStatusListener { status ->
             _wearStatus.value = status
+            if (foregroundStarted) {
+                updateForegroundNotification()
+            }
         }
         wearBridge.init(applicationContext)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ensureForegroundService()
+        return START_STICKY
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         Log.i(TAG, "NotificationListener connected")
+        ensureForegroundService()
         sessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
         val component = ComponentName(this, MediaMonitorService::class.java)
         try {
@@ -106,6 +135,7 @@ class MediaMonitorService : NotificationListenerService() {
         } catch (e: SecurityException) {
             Log.e(TAG, "Missing notification listener permission", e)
         }
+        handler.removeCallbacks(periodicCalibration)
         handler.post(periodicCalibration)
         wearBridge.connect(launchApp = false)
     }
@@ -119,17 +149,111 @@ class MediaMonitorService : NotificationListenerService() {
         } catch (_: Throwable) {
         }
         detachController()
+        stopForegroundQuietly()
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(periodicCalibration)
         handler.removeCallbacks(pendingMetadataSync)
         detachController()
+        stopForegroundQuietly()
+        wearBridge.release()
         if (instance === this) {
             instance = null
             _serviceConnected.value = false
         }
         super.onDestroy()
+    }
+
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (nm.getNotificationChannel(FGS_CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            FGS_CHANNEL_ID,
+            getString(R.string.fgs_channel_name),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = getString(R.string.fgs_channel_desc)
+            setShowBadge(false)
+            enableLights(false)
+            enableVibration(false)
+        }
+        nm.createNotificationChannel(channel)
+    }
+
+    private fun buildForegroundNotification(title: String, text: String): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val contentIntent = PendingIntent.getActivity(this, 0, openIntent, piFlags)
+        return NotificationCompat.Builder(this, FGS_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(contentIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+    }
+
+    private fun ensureForegroundService() {
+        try {
+            ensureNotificationChannel()
+            val (title, text) = currentNotificationContent()
+            val notif = buildForegroundNotification(title, text)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    FGS_NOTIFICATION_ID,
+                    notif,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                )
+            } else {
+                startForeground(FGS_NOTIFICATION_ID, notif)
+            }
+            foregroundStarted = true
+            lastNotificationKey = "$title|$text"
+        } catch (t: Throwable) {
+            Log.w(TAG, "Unable to enter foreground service mode", t)
+        }
+    }
+
+    private fun updateForegroundNotification() {
+        if (!foregroundStarted) return
+        try {
+            val (title, text) = currentNotificationContent()
+            val key = "$title|$text"
+            if (key == lastNotificationKey) return
+            lastNotificationKey = key
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            nm.notify(FGS_NOTIFICATION_ID, buildForegroundNotification(title, text))
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun stopForegroundQuietly() {
+        if (!foregroundStarted) return
+        foregroundStarted = false
+        lastNotificationKey = ""
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun currentNotificationContent(): Pair<String, String> {
+        val snap = lastSnapshot
+        val wearText = if (_wearStatus.value.ready) "已连接手环" else "等待手环连接"
+        return if (snap != null && snap.songId.isNotBlank()) {
+            val stateLabel = if (snap.isPlaying) "播放中" else "已暂停"
+            snap.title to "${snap.artist} · $stateLabel · $wearText"
+        } else {
+            getString(R.string.fgs_title_idle) to "等待网易云音乐播放 · $wearText"
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -347,6 +471,7 @@ class MediaMonitorService : NotificationListenerService() {
         lastSnapshot = idle
         _coverPreview.value = null
         _snapshot.value = idle
+        updateForegroundNotification()
         wearBridge.clearPendingQueue()
         wearBridge.sendRawJson(ProtocolEncoder.songMeta(idle))
     }
@@ -437,6 +562,8 @@ class MediaMonitorService : NotificationListenerService() {
             }
         }
         _snapshot.value = snapshot
+        ensureForegroundService()
+        updateForegroundNotification()
 
         if (songChanged || coverChanged) {
             lastFullSyncElapsedMs = SystemClock.elapsedRealtime()
@@ -509,6 +636,7 @@ class MediaMonitorService : NotificationListenerService() {
         )
         lastSnapshot = updated
         _snapshot.value = updated
+        updateForegroundNotification()
         wearBridge.sendRawJson(ProtocolEncoder.playbackState(updated))
     }
 
@@ -652,6 +780,9 @@ class MediaMonitorService : NotificationListenerService() {
         private const val KEY_LYRIC_INFO = "lyricInfo"
         private const val METADATA_DEBOUNCE_MS = 300L
         private const val CALIBRATION_INTERVAL_MS = 5000L
+        private const val WEAR_RECONNECT_INTERVAL_MS = 10_000L
+        private const val FGS_CHANNEL_ID = "bandlyric_bg_sync"
+        private const val FGS_NOTIFICATION_ID = 1001
 
         private val LIKE_KEYWORDS = listOf(
             "收藏", "喜欢", "红心", "like", "love", "heart", "favor"

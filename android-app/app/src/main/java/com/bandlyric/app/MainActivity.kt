@@ -1,22 +1,30 @@
 package com.bandlyric.app
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +69,9 @@ class MainActivity : ComponentActivity() {
             var permissionGranted by remember {
                 mutableStateOf(isNotificationListenerEnabled(context))
             }
+            var batteryOptimized by remember {
+                mutableStateOf(isIgnoringBatteryOptimizations(context))
+            }
             val diagPlaceholder = stringResource(R.string.diag_placeholder)
             val diagBinding = stringResource(R.string.diag_binding)
             var diagnosticText by remember(diagPlaceholder, diagBinding) {
@@ -70,9 +81,26 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            val postNotifLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) { }
+
+            LaunchedEffect(Unit) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val granted = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (!granted) {
+                        postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            }
+
             fun refreshPermissionAndService() {
                 val granted = isNotificationListenerEnabled(context) || MediaMonitorService.serviceConnected.value
                 permissionGranted = granted
+                batteryOptimized = isIgnoringBatteryOptimizations(context)
                 if (granted && MediaMonitorService.instance == null) {
                     requestListenerRebind(context)
                 }
@@ -102,6 +130,7 @@ class MainActivity : ComponentActivity() {
             val msgNeedPermission = stringResource(R.string.msg_need_permission)
             val msgServiceBinding = stringResource(R.string.msg_service_binding)
             val msgPermOpenFailed = stringResource(R.string.perm_open_failed)
+            val msgBatteryOpenFailed = stringResource(R.string.battery_open_failed)
             val msgConnectRequested = stringResource(R.string.msg_connect_requested)
             val msgResendRequested = stringResource(R.string.msg_resend_requested)
             val msgDiagRefreshed = stringResource(R.string.msg_diag_refreshed)
@@ -138,6 +167,7 @@ class MainActivity : ComponentActivity() {
                 BandLyricScreen(
                     state = BandLyricUiState(
                         permissionGranted = permissionGranted,
+                        batteryOptimized = batteryOptimized,
                         serviceConnected = serviceConnected,
                         wearStatus = wearStatus,
                         snapshot = snapshot,
@@ -151,6 +181,11 @@ class MainActivity : ComponentActivity() {
                             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         } catch (_: Throwable) {
                             showMessage(msgPermOpenFailed)
+                        }
+                    },
+                    onOpenBatterySettings = {
+                        openBatteryOptimizationSettings(context) {
+                            showMessage(msgBatteryOpenFailed)
                         }
                     },
                     onConnectBand = {
@@ -238,6 +273,32 @@ class MainActivity : ComponentActivity() {
             }
         } catch (_: Throwable) {
             false
+        }
+    }
+
+    private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+        return try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun openBatteryOptimizationSettings(context: Context, onError: () -> Unit) {
+        try {
+            val intent = Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:${context.packageName}"),
+            )
+            startActivity(intent)
+        } catch (_: Throwable) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Throwable) {
+                onError()
+            }
         }
     }
 

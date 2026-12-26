@@ -1,6 +1,10 @@
 package com.bandlyric.app.wear
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import com.bandlyric.app.model.LyricLine
 import com.bandlyric.app.model.NowPlayingSnapshot
@@ -29,6 +33,7 @@ interface InterconnectBridge {
     fun connect(launchApp: Boolean)
     fun sendRawJson(json: String)
     fun clearPendingQueue()
+    fun release()
     fun setCommandListener(listener: (action: String, data: JSONObject) -> Unit)
     fun setStatusListener(listener: (WearStatus) -> Unit)
     fun currentStatus(): WearStatus
@@ -37,20 +42,40 @@ interface InterconnectBridge {
 /**
  * Strongly-typed Xiaomi Wear Interconnect bridge built directly against
  * xms-wearable-lib_1.4_release.aar (zero reflection / zero Proxy indirection).
+ * Holds a timed PARTIAL_WAKE_LOCK while draining queued frames and auto-reconnects
+ * in the background after transient disconnects.
  */
 class XiaomiInterconnectBridge : InterconnectBridge {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val sendExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "BandLyric-WearTX").apply { isDaemon = true }
+        Thread(r, "BandLyric-WearTX").apply { isDaemon = false }
     }
     private val sendQueue = LinkedBlockingQueue<String>()
     private val queueDraining = AtomicBoolean(false)
 
     private var appContext: Context? = null
+    private var txWakeLock: PowerManager.WakeLock? = null
     private var serviceApi: ServiceApi? = null
     private var nodeApi: NodeApi? = null
     private var authApi: AuthApi? = null
     private var messageApi: MessageApi? = null
+
+    @Volatile
+    private var released: Boolean = false
+
+    @Volatile
+    private var lastAutoConnectElapsedMs: Long = 0L
+
+    @Volatile
+    private var reconnectBackoffMs: Long = RECONNECT_BASE_MS
+
+    private val reconnectRunnable = Runnable {
+        if (!released && !ready && !connecting) {
+            Log.i(TAG, "Auto-reconnecting to wearable service...")
+            connect(launchApp = false)
+        }
+    }
 
     @Volatile
     private var nodeId: String? = null
@@ -106,8 +131,9 @@ class XiaomiInterconnectBridge : InterconnectBridge {
             ready = false
             registeredNodeId = null
             listenerState = "服务断开"
-            stateText = "穿戴服务已断开"
+            stateText = "穿戴服务已断开，正在重连…"
             emitStatus()
+            scheduleReconnect()
         }
     }
 
@@ -148,10 +174,21 @@ class XiaomiInterconnectBridge : InterconnectBridge {
 
     @Synchronized
     override fun init(context: Context): Boolean {
+        released = false
         if (appContext == null) {
             appContext = context.applicationContext ?: context
         }
         val ctx = appContext ?: return false
+        if (txWakeLock == null) {
+            try {
+                val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                txWakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BandLyric:WearTX")?.apply {
+                    setReferenceCounted(false)
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "Create WakeLock failed", t)
+            }
+        }
         if (nodeApi != null && messageApi != null) {
             return true
         }
@@ -376,6 +413,8 @@ class XiaomiInterconnectBridge : InterconnectBridge {
     }
 
     private fun markReady() {
+        mainHandler.removeCallbacks(reconnectRunnable)
+        reconnectBackoffMs = RECONNECT_BASE_MS
         ready = true
         connecting = false
         stateText = "已连接手环"
@@ -391,6 +430,7 @@ class XiaomiInterconnectBridge : InterconnectBridge {
         lastError = reason
         Log.w(TAG, reason)
         emitStatus()
+        scheduleReconnect()
     }
 
     private fun failSignature(where: String, error: Throwable) {
@@ -402,12 +442,68 @@ class XiaomiInterconnectBridge : InterconnectBridge {
         emitStatus()
     }
 
+    private fun scheduleReconnect() {
+        if (released) return
+        mainHandler.removeCallbacks(reconnectRunnable)
+        val delay = reconnectBackoffMs
+        reconnectBackoffMs = (reconnectBackoffMs * 2L).coerceAtMost(RECONNECT_MAX_MS)
+        mainHandler.postDelayed(reconnectRunnable, delay)
+    }
+
+    private fun triggerThrottledAutoConnect() {
+        if (released || connecting) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastAutoConnectElapsedMs < AUTO_CONNECT_THROTTLE_MS) return
+        lastAutoConnectElapsedMs = now
+        mainHandler.post {
+            if (!released && !connecting) {
+                connect(launchApp = false)
+            }
+        }
+    }
+
+    private fun acquireTxWakeLock() {
+        try {
+            val wl = txWakeLock ?: return
+            if (!wl.isHeld) {
+                wl.acquire(TX_WAKE_LOCK_TIMEOUT_MS)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "WakeLock acquire failed", t)
+        }
+    }
+
+    private fun releaseTxWakeLock() {
+        try {
+            val wl = txWakeLock ?: return
+            if (wl.isHeld) {
+                wl.release()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun release() {
+        released = true
+        mainHandler.removeCallbacks(reconnectRunnable)
+        sendQueue.clear()
+        releaseTxWakeLock()
+        try {
+            sendExecutor.shutdownNow()
+        } catch (_: Throwable) {
+        }
+    }
+
     override fun clearPendingQueue() {
         sendQueue.clear()
     }
 
     override fun sendRawJson(json: String) {
-        if (messageApi == null || nodeId == null) return
+        if (released) return
+        if (messageApi == null || nodeId == null) {
+            triggerThrottledAutoConnect()
+            return
+        }
         if (sendQueue.size >= MAX_QUEUE_SIZE) {
             sendQueue.poll()
         }
@@ -417,44 +513,81 @@ class XiaomiInterconnectBridge : InterconnectBridge {
         }
     }
 
+    private fun sendSingleFrame(mApi: MessageApi, id: String, bytes: ByteArray): Boolean {
+        repeat(MAX_SEND_ATTEMPTS) { attempt ->
+            if (released) return false
+            val latch = CountDownLatch(1)
+            val ok = AtomicBoolean(false)
+            val sigFail = AtomicBoolean(false)
+            try {
+                mApi.sendMessage(id, bytes)
+                    .addOnSuccessListener {
+                        okCount++
+                        ready = true
+                        stateText = "已连接手环"
+                        emitStatus()
+                        ok.set(true)
+                        latch.countDown()
+                    }
+                    .addOnFailureListener { error ->
+                        if (isSignatureError(error)) {
+                            failSignature("sendMessage", error)
+                            sendQueue.clear()
+                            sigFail.set(true)
+                        } else {
+                            lastError = "发送失败(${attempt + 1}/$MAX_SEND_ATTEMPTS): ${shortError(error)}"
+                            Log.w(TAG, lastError)
+                            emitStatus()
+                        }
+                        latch.countDown()
+                    }
+                latch.await(SEND_ACK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            } catch (t: Throwable) {
+                lastError = "sendMessage 异常: ${shortError(t)}"
+                Log.w(TAG, lastError, t)
+                emitStatus()
+            }
+            if (ok.get()) return true
+            if (sigFail.get()) return false
+            if (attempt < MAX_SEND_ATTEMPTS - 1) {
+                try {
+                    Thread.sleep(RETRY_BACKOFF_MS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return false
+                }
+            }
+        }
+        return false
+    }
+
     private fun drainSendQueue() {
+        acquireTxWakeLock()
         try {
-            while (true) {
+            while (!released) {
                 val json = sendQueue.poll() ?: break
-                val mApi = messageApi ?: break
-                val id = nodeId ?: break
+                val mApi = messageApi ?: run {
+                    triggerThrottledAutoConnect()
+                    break
+                }
+                val id = nodeId ?: run {
+                    triggerThrottledAutoConnect()
+                    break
+                }
                 val bytes = json.toByteArray(StandardCharsets.UTF_8)
                 if (bytes.size > MAX_SINGLE_MESSAGE_BYTES) {
                     Log.w(TAG, "Dropping oversized frame (${bytes.size} bytes)")
                     continue
                 }
+                // Renew wake lock timeout on long cover+lyric transfers
+                acquireTxWakeLock()
                 sentCount++
-                val latch = CountDownLatch(1)
-                try {
-                    mApi.sendMessage(id, bytes)
-                        .addOnSuccessListener {
-                            okCount++
-                            ready = true
-                            stateText = "已连接手环"
-                            emitStatus()
-                            latch.countDown()
-                        }
-                        .addOnFailureListener { error ->
-                            if (isSignatureError(error)) {
-                                failSignature("sendMessage", error)
-                                sendQueue.clear()
-                            } else {
-                                lastError = "发送失败: ${shortError(error)}"
-                                Log.w(TAG, lastError)
-                                emitStatus()
-                            }
-                            latch.countDown()
-                        }
-                    latch.await(SEND_ACK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-                } catch (t: Throwable) {
-                    lastError = "sendMessage 异常: ${shortError(t)}"
-                    Log.w(TAG, lastError, t)
-                    emitStatus()
+                val sentOk = sendSingleFrame(mApi, id, bytes)
+                if (!sentOk && !released) {
+                    ready = false
+                    sendQueue.clear()
+                    triggerThrottledAutoConnect()
+                    break
                 }
                 try {
                     Thread.sleep(SEND_PACE_MS)
@@ -465,8 +598,10 @@ class XiaomiInterconnectBridge : InterconnectBridge {
             }
         } finally {
             queueDraining.set(false)
-            if (sendQueue.isNotEmpty() && queueDraining.compareAndSet(false, true)) {
+            if (!released && sendQueue.isNotEmpty() && queueDraining.compareAndSet(false, true)) {
                 sendExecutor.execute { drainSendQueue() }
+            } else {
+                releaseTxWakeLock()
             }
         }
     }
@@ -544,6 +679,12 @@ class XiaomiInterconnectBridge : InterconnectBridge {
         private const val MAX_SINGLE_MESSAGE_BYTES = 2_048
         private const val SEND_ACK_TIMEOUT_MS = 2_500L
         private const val SEND_PACE_MS = 180L
+        private const val MAX_SEND_ATTEMPTS = 2
+        private const val RETRY_BACKOFF_MS = 250L
+        private const val RECONNECT_BASE_MS = 3_000L
+        private const val RECONNECT_MAX_MS = 15_000L
+        private const val AUTO_CONNECT_THROTTLE_MS = 8_000L
+        private const val TX_WAKE_LOCK_TIMEOUT_MS = 30_000L
     }
 }
 

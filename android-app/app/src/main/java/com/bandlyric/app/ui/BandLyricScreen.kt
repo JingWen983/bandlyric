@@ -71,6 +71,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 data class BandLyricUiState(
     val permissionGranted: Boolean,
+    val batteryOptimized: Boolean,
     val serviceConnected: Boolean,
     val wearStatus: WearStatus,
     val snapshot: NowPlayingSnapshot?,
@@ -84,6 +85,7 @@ fun BandLyricScreen(
     state: BandLyricUiState,
     snackbarHostState: SnackbarHostState,
     onOpenPermissionSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
     onConnectBand: () -> Unit,
     onResendSong: () -> Unit,
     onMediaAction: (String) -> Unit,
@@ -161,6 +163,30 @@ fun BandLyricScreen(
                             )
                         },
                         onClick = onOpenPermissionSettings,
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+                    ArrowPreference(
+                        title = stringResource(R.string.battery_title),
+                        summary = stringResource(
+                            if (state.batteryOptimized) R.string.battery_granted else R.string.battery_missing,
+                        ),
+                        startAction = {
+                            Icon(
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Settings, weight = SymbolWeights.Regular),
+                                contentDescription = null,
+                                tint = if (state.batteryOptimized) {
+                                    MiuixTheme.colorScheme.primary
+                                } else {
+                                    MiuixTheme.colorScheme.onSurfaceVariantActions
+                                },
+                                modifier = Modifier
+                                    .padding(end = 12.dp)
+                                    .size(24.dp),
+                            )
+                        },
+                        onClick = onOpenBatterySettings,
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
