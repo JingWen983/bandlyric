@@ -3,10 +3,35 @@
     <string name="app_name">BandLyric</string>
     <string name="notification_listener_label">BandLyric 媒体与歌词监听</string>
 
+    <string name="nav_home">首页</string>
+    <string name="nav_settings">设置</string>
+
+    <string name="status_connected_fmt">已连接 · %1$s</string>
+    <string name="status_connecting">正在连接小米手环 9 Pro…</string>
+    <string name="status_waiting_bind">已授权，等待监听服务绑定…</string>
+    <string name="status_need_perm">未开启通知使用权，点击前往授权</string>
+
     <string name="section_connection">连接与权限</string>
-    <string name="section_now_playing">正在播放</string>
+    <string name="section_lyrics">歌词获取</string>
+    <string name="section_now_playing">当前播放</string>
     <string name="section_transfer">传输与外观</string>
     <string name="section_diagnostics">诊断信息</string>
+
+    <string name="btn_rematch_lyric">重新匹配在线歌词</string>
+    <string name="btn_rematch_lyric_loading">正在匹配在线歌词…</string>
+    <string name="lyric_source_label">歌词源：%1$s</string>
+    <string name="lyric_source_none">未获取</string>
+
+    <string name="pref_online_lyrics">在线歌词补全</string>
+    <string name="pref_online_lyrics_summary">LyricInfo 或元数据无歌词时，自动从在线源补全时间轴歌词与翻译</string>
+    <string name="pref_online_source">优先在线歌词源</string>
+    <string name="lyric_src_auto">自动（网易云 → LRCLIB → LrcApi）</string>
+    <string name="lyric_src_netease">网易云音乐优先</string>
+    <string name="lyric_src_lrclib">LRCLIB 优先</string>
+    <string name="lyric_src_lrcapi">LrcApi 优先</string>
+    <string name="msg_rematch_started">正在重新匹配在线歌词…</string>
+    <string name="msg_rematch_ok">已匹配歌词：%1$s（%2$d 行）</string>
+    <string name="msg_rematch_empty">未找到匹配的在线歌词</string>
 
     <string name="perm_title">通知使用权</string>
     <string name="perm_granted">已开启，可监听网易云音乐媒体会话</string>

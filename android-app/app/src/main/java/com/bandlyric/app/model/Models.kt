@@ -29,7 +29,10 @@ data class NowPlayingSnapshot(
     val bgColor: String,
     val volumePct: Int,
     val lyricCount: Int,
-    val firstLyricPreview: String
+    val lyricSource: String = "",
+    val firstLyricPreview: String,
+    val activeLyricLine: String = "",
+    val isFetchingOnlineLyric: Boolean = false
 )
 
 data class WearStatus(

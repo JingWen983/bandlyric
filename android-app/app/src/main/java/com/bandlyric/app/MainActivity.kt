@@ -135,6 +135,8 @@ class MainActivity : ComponentActivity() {
             val msgResendRequested = stringResource(R.string.msg_resend_requested)
             val msgDiagRefreshed = stringResource(R.string.msg_diag_refreshed)
             val msgDiagCopied = stringResource(R.string.msg_diag_copied)
+            val msgRematchStarted = stringResource(R.string.msg_rematch_started)
+            val msgRematchEmpty = stringResource(R.string.msg_rematch_empty)
 
             fun showMessage(text: String) {
                 scope.launch {
@@ -214,11 +216,32 @@ class MainActivity : ComponentActivity() {
                             handleMissingService()
                         }
                     },
+                    onRematchOnlineLyrics = {
+                        val svc = MediaMonitorService.instance
+                        if (svc != null) {
+                            showMessage(msgRematchStarted)
+                            svc.rematchOnlineLyrics { source, count ->
+                                if (!source.isNullOrBlank() && count > 0) {
+                                    showMessage(getString(R.string.msg_rematch_ok, source, count))
+                                } else {
+                                    showMessage(msgRematchEmpty)
+                                }
+                            }
+                        } else {
+                            handleMissingService()
+                        }
+                    },
                     onSendCoverChange = { enabled ->
                         BandLyricPrefs.setSendCover(context, enabled)
                     },
                     onUsePngChange = { enabled ->
                         BandLyricPrefs.setUsePngCover(context, enabled)
+                    },
+                    onOnlineLyricsChange = { enabled ->
+                        BandLyricPrefs.setOnlineLyricsEnabled(context, enabled)
+                    },
+                    onOnlineLyricSourceChange = { index ->
+                        BandLyricPrefs.setOnlineLyricSourceIndex(context, index)
                     },
                     onThemeModeChange = { index ->
                         BandLyricPrefs.setColorModeIndex(context, index)

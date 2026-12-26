@@ -27,8 +27,10 @@ import com.bandlyric.app.MainActivity
 import com.bandlyric.app.R
 import com.bandlyric.app.data.BandLyricPrefs
 import com.bandlyric.app.lyric.LyricInfoParser
+import com.bandlyric.app.lyric.OnlineLyricFetcher
 import com.bandlyric.app.media.CoverCompressor
 import com.bandlyric.app.model.LyricInfoPayload
+import com.bandlyric.app.model.LyricLine
 import com.bandlyric.app.model.NowPlayingSnapshot
 import com.bandlyric.app.model.WearStatus
 import com.bandlyric.app.wear.InterconnectBridge
@@ -38,11 +40,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 class MediaMonitorService : NotificationListenerService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val wearBridge: InterconnectBridge = XiaomiInterconnectBridge()
+    private val lyricExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "BandLyric-OnlineLyric").apply { isDaemon = true }
+    }
+    private val onlineFetchSeq = AtomicInteger(0)
 
     private var sessionManager: MediaSessionManager? = null
     private var activeController: MediaController? = null
@@ -51,9 +59,15 @@ class MediaMonitorService : NotificationListenerService() {
     private var lastSyncedCoverSongId: String? = null
     private var lastSyncedCoverUsePng: Boolean = false
     private var lastCoverSummary: String = "无"
-    private var lastSentLyricRaw: String? = null
+    private var lastSentLyricKey: String? = null
     private var lastFullSyncElapsedMs: Long = 0L
     private var lastSnapshot: NowPlayingSnapshot? = null
+    private var currentLyricLines: List<LyricLine> = emptyList()
+    private var activeOnlineSongId: String? = null
+    private var activeOnlineSource: String = ""
+    private var activeOnlineLines: List<LyricLine> = emptyList()
+    private var forceOnlineOverrideSongId: String? = null
+    private var fetchingOnlineSongId: String? = null
 
     private var foregroundStarted: Boolean = false
     private var lastNotificationKey: String = ""
@@ -158,6 +172,10 @@ class MediaMonitorService : NotificationListenerService() {
         detachController()
         stopForegroundQuietly()
         wearBridge.release()
+        try {
+            lyricExecutor.shutdownNow()
+        } catch (_: Throwable) {
+        }
         if (instance === this) {
             instance = null
             _serviceConnected.value = false
@@ -297,10 +315,28 @@ class MediaMonitorService : NotificationListenerService() {
     fun resendCurrentSong() {
         handler.removeCallbacks(pendingMetadataSync)
         wearBridge.clearPendingQueue()
-        lastSentLyricRaw = null
+        lastSentLyricKey = null
         lastSyncedCoverHash = 0
         lastSyncedCoverSongId = null
         syncAll(forceFull = true)
+    }
+
+    fun rematchOnlineLyrics(onDone: (source: String?, lineCount: Int) -> Unit) {
+        val snap = lastSnapshot
+        if (snap == null || snap.songId.isBlank()) {
+            onDone(null, 0)
+            return
+        }
+        fetchOnlineLyricsAsync(
+            songId = snap.songId,
+            title = snap.title,
+            artist = snap.artist,
+            album = snap.album,
+            durationMs = snap.durationMs,
+            bypassCache = true,
+            forceOverride = true,
+            onDone = onDone
+        )
     }
 
     fun handleRemoteCommand(action: String, data: JSONObject = JSONObject()) {
@@ -447,11 +483,18 @@ class MediaMonitorService : NotificationListenerService() {
 
     private fun resetToIdle() {
         handler.removeCallbacks(pendingMetadataSync)
+        onlineFetchSeq.incrementAndGet()
         lastSyncedSongId = null
         lastSyncedCoverHash = 0
         lastSyncedCoverSongId = null
         lastCoverSummary = "无"
-        lastSentLyricRaw = null
+        lastSentLyricKey = null
+        currentLyricLines = emptyList()
+        activeOnlineSongId = null
+        activeOnlineSource = ""
+        activeOnlineLines = emptyList()
+        forceOnlineOverrideSongId = null
+        fetchingOnlineSongId = null
         val idle = NowPlayingSnapshot(
             songId = "",
             title = "等待播放",
@@ -466,7 +509,10 @@ class MediaMonitorService : NotificationListenerService() {
             bgColor = CoverCompressor.defaultBgColor(),
             volumePct = readMusicVolumePct(),
             lyricCount = 0,
-            firstLyricPreview = ""
+            lyricSource = "",
+            firstLyricPreview = "",
+            activeLyricLine = "",
+            isFetchingOnlineLyric = false
         )
         lastSnapshot = idle
         _coverPreview.value = null
@@ -483,6 +529,7 @@ class MediaMonitorService : NotificationListenerService() {
 
         val rawLyricInfo = extractLyricInfoJson(metadata)
         val parsedLyric: LyricInfoPayload? = LyricInfoParser.parse(rawLyricInfo)
+        val rawMetadataLrc = extractMetadataLrc(metadata)
 
         val title = parsedLyric?.songName?.ifBlank { null }
             ?: metadata.getString(MediaMetadata.METADATA_KEY_TITLE)
@@ -500,10 +547,66 @@ class MediaMonitorService : NotificationListenerService() {
         val likeInfo = detectLikeState(state, metadata)
         val bitmap: Bitmap? = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
-        val coverEnabled = isSendCoverEnabled()
-        val usePng = isUsePngCover()
+        val settings = BandLyricPrefs.read(this)
+        val coverEnabled = settings.sendCover
+        val usePng = settings.usePngCover
         val coverHash = if (bitmap != null) CoverCompressor.computeBitmapHash(bitmap) else 0
         val songChanged = forceFull || songId != lastSyncedSongId
+
+        if (songId != activeOnlineSongId) {
+            activeOnlineSongId = null
+            activeOnlineSource = ""
+            activeOnlineLines = emptyList()
+            if (songId != forceOnlineOverrideSongId) {
+                forceOnlineOverrideSongId = null
+            }
+        }
+
+        // Resolve lyrics: forced online override -> LyricInfo -> MediaMetadata LRC -> cached online -> async online fetch
+        val metadataLrcLines = if (
+            !rawMetadataLrc.isNullOrBlank() &&
+            (parsedLyric == null || parsedLyric.lines.isEmpty()) &&
+            forceOnlineOverrideSongId != songId
+        ) {
+            OnlineLyricFetcher.parseLrcWithTranslation(rawMetadataLrc)
+        } else {
+            emptyList()
+        }
+
+        val resolvedLines: List<LyricLine>
+        val resolvedSource: String
+        val resolvedLyricKey: String
+        when {
+            forceOnlineOverrideSongId == songId && activeOnlineSongId == songId && activeOnlineLines.isNotEmpty() -> {
+                resolvedLines = activeOnlineLines
+                resolvedSource = activeOnlineSource
+                resolvedLyricKey = "online:$songId:$activeOnlineSource:${activeOnlineLines.size}"
+            }
+            parsedLyric != null && parsedLyric.lines.isNotEmpty() -> {
+                resolvedLines = parsedLyric.lines
+                resolvedSource = "LyricInfo [本地]"
+                resolvedLyricKey = "lyricInfo:$songId:${rawLyricInfo?.length ?: 0}:${rawLyricInfo.hashCode()}"
+            }
+            metadataLrcLines.isNotEmpty() -> {
+                resolvedLines = metadataLrcLines
+                resolvedSource = "Metadata [本地]"
+                resolvedLyricKey = "metaLrc:$songId:${rawMetadataLrc?.length ?: 0}:${rawMetadataLrc.hashCode()}"
+            }
+            activeOnlineSongId == songId && activeOnlineLines.isNotEmpty() -> {
+                resolvedLines = activeOnlineLines
+                resolvedSource = activeOnlineSource
+                resolvedLyricKey = "online:$songId:$activeOnlineSource:${activeOnlineLines.size}"
+            }
+            else -> {
+                resolvedLines = emptyList()
+                resolvedSource = ""
+                resolvedLyricKey = ""
+            }
+        }
+        currentLyricLines = resolvedLines
+
+        val isFetchingOnline = fetchingOnlineSongId == songId && resolvedLines.isEmpty()
+
         // Detect late-arriving or swapped cover art even when songId didn't change
         val coverChanged = coverEnabled && bitmap != null && (
             songChanged ||
@@ -534,6 +637,7 @@ class MediaMonitorService : NotificationListenerService() {
             lastCoverSummary = "等待封面"
         }
 
+        val activeLineText = findActiveLyricLine(resolvedLines, positionMs)
         val snapshot = NowPlayingSnapshot(
             songId = songId,
             title = title,
@@ -548,8 +652,11 @@ class MediaMonitorService : NotificationListenerService() {
             coverSummary = lastCoverSummary,
             bgColor = bgColor,
             volumePct = readMusicVolumePct(),
-            lyricCount = parsedLyric?.lines?.size ?: 0,
-            firstLyricPreview = parsedLyric?.lines?.firstOrNull()?.text ?: ""
+            lyricCount = resolvedLines.size,
+            lyricSource = resolvedSource,
+            firstLyricPreview = resolvedLines.firstOrNull()?.text ?: "",
+            activeLyricLine = activeLineText,
+            isFetchingOnlineLyric = isFetchingOnline
         )
         lastSnapshot = snapshot
         if (bitmap == null) {
@@ -600,12 +707,119 @@ class MediaMonitorService : NotificationListenerService() {
             wearBridge.sendRawJson(ProtocolEncoder.playbackState(snapshot))
         }
 
-        if (parsedLyric != null && parsedLyric.lines.isNotEmpty() && (songChanged || coverChanged || rawLyricInfo != lastSentLyricRaw)) {
-            lastSentLyricRaw = rawLyricInfo
-            ProtocolEncoder.lyricDataChunks(songId, parsedLyric.lines).forEach { frame ->
+        if (resolvedLines.isNotEmpty() && (songChanged || coverChanged || resolvedLyricKey != lastSentLyricKey)) {
+            lastSentLyricKey = resolvedLyricKey
+            ProtocolEncoder.lyricDataChunks(songId, resolvedLines).forEach { frame ->
                 wearBridge.sendRawJson(frame)
             }
         }
+
+        // Trigger async online fallback when no local/cached lyrics exist and online fallback is enabled
+        if (resolvedLines.isEmpty() && settings.onlineLyricsEnabled && fetchingOnlineSongId != songId) {
+            fetchOnlineLyricsAsync(
+                songId = songId,
+                title = title,
+                artist = artist,
+                album = album,
+                durationMs = durationMs,
+                bypassCache = false,
+                forceOverride = false,
+                onDone = null
+            )
+        }
+    }
+
+    private fun fetchOnlineLyricsAsync(
+        songId: String,
+        title: String,
+        artist: String,
+        album: String,
+        durationMs: Long,
+        bypassCache: Boolean,
+        forceOverride: Boolean,
+        onDone: ((source: String?, lineCount: Int) -> Unit)?
+    ) {
+        val seq = onlineFetchSeq.incrementAndGet()
+        val sourcePref = BandLyricPrefs.read(this).onlineLyricSourceIndex
+        fetchingOnlineSongId = songId
+        lastSnapshot = lastSnapshot?.takeIf { it.songId == songId }?.copy(isFetchingOnlineLyric = true)
+        lastSnapshot?.let { _snapshot.value = it }
+
+        lyricExecutor.execute {
+            val result = OnlineLyricFetcher.fetch(
+                title = title,
+                artist = artist,
+                album = album,
+                durationMs = durationMs,
+                sourcePreference = sourcePref,
+                bypassCache = bypassCache
+            )
+            handler.post {
+                if (seq != onlineFetchSeq.get()) {
+                    return@post
+                }
+                if (fetchingOnlineSongId == songId) {
+                    fetchingOnlineSongId = null
+                }
+                val currentSongId = lastSnapshot?.songId
+                if (currentSongId != songId) {
+                    onDone?.invoke(null, 0)
+                    return@post
+                }
+                if (result != null && result.lines.isNotEmpty()) {
+                    activeOnlineSongId = songId
+                    activeOnlineSource = result.source
+                    activeOnlineLines = result.lines
+                    if (forceOverride) {
+                        forceOnlineOverrideSongId = songId
+                    }
+                    currentLyricLines = result.lines
+                    val posMs = estimatePositionMs(activeController?.playbackState, lastSnapshot?.durationMs ?: durationMs)
+                    val updated = lastSnapshot!!.copy(
+                        positionMs = posMs,
+                        lyricCount = result.lines.size,
+                        lyricSource = result.source,
+                        firstLyricPreview = result.lines.firstOrNull()?.text.orEmpty(),
+                        activeLyricLine = findActiveLyricLine(result.lines, posMs),
+                        isFetchingOnlineLyric = false
+                    )
+                    lastSnapshot = updated
+                    _snapshot.value = updated
+                    lastSentLyricKey = "online:$songId:${result.source}:${result.lines.size}:$seq"
+                    ProtocolEncoder.lyricDataChunks(songId, result.lines).forEach { frame ->
+                        wearBridge.sendRawJson(frame)
+                    }
+                    onDone?.invoke(result.source, result.lines.size)
+                } else {
+                    lastSnapshot = lastSnapshot?.copy(isFetchingOnlineLyric = false)
+                    lastSnapshot?.let { _snapshot.value = it }
+                    onDone?.invoke(null, 0)
+                }
+            }
+        }
+    }
+
+    private fun extractMetadataLrc(metadata: MediaMetadata): String? {
+        return try {
+            val raw = metadata.getString(MediaMetadata.METADATA_KEY_LYRIC)
+                ?: metadata.getText(MediaMetadata.METADATA_KEY_LYRIC)?.toString()
+            raw?.takeIf { it.contains('[') && it.contains(':') && it.contains(']') }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun findActiveLyricLine(lines: List<LyricLine>, positionMs: Long): String {
+        if (lines.isEmpty()) return ""
+        var active = lines.first().text
+        for (line in lines) {
+            if (line.timeMs <= positionMs + 250L) {
+                if (line.text.isNotBlank()) active = line.text
+            } else {
+                break
+            }
+        }
+        return active
     }
 
     private fun extractLyricInfoJson(metadata: MediaMetadata): String? {
@@ -632,7 +846,8 @@ class MediaMonitorService : NotificationListenerService() {
             isPlaying = isPlaying(state),
             isLiked = likeInfo.isLiked,
             canLike = likeInfo.canLike,
-            volumePct = readMusicVolumePct()
+            volumePct = readMusicVolumePct(),
+            activeLyricLine = findActiveLyricLine(currentLyricLines, positionMs)
         )
         lastSnapshot = updated
         _snapshot.value = updated

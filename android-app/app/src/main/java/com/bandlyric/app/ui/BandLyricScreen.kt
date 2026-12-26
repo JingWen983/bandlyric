@@ -1,23 +1,40 @@
 package com.bandlyric.app.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,23 +42,32 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bandlyric.app.R
 import com.bandlyric.app.data.BandLyricSettings
 import com.bandlyric.app.model.NowPlayingSnapshot
 import com.bandlyric.app.model.WearStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SnackbarHost
@@ -52,11 +78,12 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
+import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
 import top.yukonga.miuix.kmp.icon.symbol.JumpNext
 import top.yukonga.miuix.kmp.icon.symbol.JumpPrevious
 import top.yukonga.miuix.kmp.icon.symbol.Music1
-import top.yukonga.miuix.kmp.icon.symbol.Pause
-import top.yukonga.miuix.kmp.icon.symbol.Play
+import top.yukonga.miuix.kmp.icon.symbol.PauseFill
+import top.yukonga.miuix.kmp.icon.symbol.PlayFill
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.XiaomiSmartBand
@@ -65,9 +92,15 @@ import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+
+private enum class AppDestination {
+    Home,
+    Settings,
+}
 
 data class BandLyricUiState(
     val permissionGranted: Boolean,
@@ -89,40 +122,211 @@ fun BandLyricScreen(
     onConnectBand: () -> Unit,
     onResendSong: () -> Unit,
     onMediaAction: (String) -> Unit,
+    onRematchOnlineLyrics: () -> Unit,
     onSendCoverChange: (Boolean) -> Unit,
     onUsePngChange: (Boolean) -> Unit,
+    onOnlineLyricsChange: (Boolean) -> Unit,
+    onOnlineLyricSourceChange: (Int) -> Unit,
     onThemeModeChange: (Int) -> Unit,
     onRefreshDiagnostic: () -> Unit,
     onCopyDiagnostic: () -> Unit,
 ) {
-    val scrollBehavior = MiuixScrollBehavior()
-    val layoutDirection = LocalLayoutDirection.current
+    val destinations = remember { AppDestination.entries.toList() }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { destinations.size })
+    val scope = rememberCoroutineScope()
 
-    val themeItems = listOf(
-        stringResource(R.string.theme_system),
-        stringResource(R.string.theme_light),
-        stringResource(R.string.theme_dark),
-        stringResource(R.string.theme_monet),
+    // Selection coordinator prevents indicator bounce on bottom-bar clicks vs swipes
+    var selectedIndex by remember { mutableIntStateOf(0) }
+    var isNavigating by remember { mutableStateOf(false) }
+    var generation by remember { mutableIntStateOf(0) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
+
+    fun selectDestination(target: Int) {
+        if (target !in destinations.indices) return
+        val token = ++generation
+        activeJob?.cancel()
+        selectedIndex = target
+        isNavigating = true
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                pagerState.animateScrollToPage(
+                    page = target,
+                    animationSpec = tween(durationMillis = 280, easing = EaseInOut),
+                )
+            } catch (_: CancellationException) {
+                // Superseded by newer selection or user swipe
+            } finally {
+                if (token == generation) {
+                    isNavigating = false
+                    selectedIndex = pagerState.currentPage
+                    activeJob = null
+                }
+            }
+        }
+        activeJob = job
+        job.start()
+    }
+
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }.collect { page ->
+            if (!isNavigating) {
+                selectedIndex = page
+            }
+        }
+    }
+
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.isScrollInProgress }.collect { scrolling ->
+            if (scrolling && isNavigating && activeJob?.isActive != true) {
+                generation++
+                isNavigating = false
+                selectedIndex = pagerState.currentPage
+            }
+        }
+    }
+
+    val homeIcon = remember { MiuixIcons.Symbol.HomeScreen.toImageVector(weight = SymbolWeights.Medium) }
+    val settingsIcon = remember { MiuixIcons.Symbol.Settings.toImageVector(weight = SymbolWeights.Medium) }
+    val homeLabel = stringResource(R.string.nav_home)
+    val settingsLabel = stringResource(R.string.nav_settings)
+
+    val navItemColors = NavigationBarDefaults.navigationBarItemColors(
+        unselectedContentColor = MiuixTheme.colorScheme.onSurfaceVariantActions,
+        selectedContentColor = MiuixTheme.colorScheme.primary,
     )
 
     Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MiuixTheme.colorScheme.surface,
+        contentWindowInsets = WindowInsets(0),
+        snackbarHost = {
+            SnackbarHost(state = snackbarHostState)
+        },
+        bottomBar = {
+            FloatingNavigationBar(
+                color = MiuixTheme.colorScheme.surfaceContainer,
+            ) {
+                FloatingNavigationBarItem(
+                    selected = selectedIndex == 0,
+                    onClick = { selectDestination(0) },
+                    icon = homeIcon,
+                    label = homeLabel,
+                    colors = navItemColors,
+                )
+                FloatingNavigationBarItem(
+                    selected = selectedIndex == 1,
+                    onClick = { selectDestination(1) },
+                    icon = settingsIcon,
+                    label = settingsLabel,
+                    colors = navItemColors,
+                )
+            }
+        },
+    ) { innerPadding ->
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
+            overscrollEffect = null,
+        ) { page ->
+            when (destinations[page]) {
+                AppDestination.Home -> HomePlaybackPage(
+                    state = state,
+                    onStatusClick = {
+                        if (!state.permissionGranted) {
+                            onOpenPermissionSettings()
+                        } else {
+                            selectDestination(1)
+                        }
+                    },
+                    onMediaAction = onMediaAction,
+                    onRematchOnlineLyrics = onRematchOnlineLyrics,
+                )
+
+                AppDestination.Settings -> SettingsPage(
+                    state = state,
+                    onOpenPermissionSettings = onOpenPermissionSettings,
+                    onOpenBatterySettings = onOpenBatterySettings,
+                    onConnectBand = onConnectBand,
+                    onResendSong = onResendSong,
+                    onSendCoverChange = onSendCoverChange,
+                    onUsePngChange = onUsePngChange,
+                    onOnlineLyricsChange = onOnlineLyricsChange,
+                    onOnlineLyricSourceChange = onOnlineLyricSourceChange,
+                    onThemeModeChange = onThemeModeChange,
+                    onRefreshDiagnostic = onRefreshDiagnostic,
+                    onCopyDiagnostic = onCopyDiagnostic,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomePlaybackPage(
+    state: BandLyricUiState,
+    onStatusClick: () -> Unit,
+    onMediaAction: (String) -> Unit,
+    onRematchOnlineLyrics: () -> Unit,
+) {
+    val scrollBehavior = MiuixScrollBehavior()
+    val snap = state.snapshot
+    val hasSession = snap != null && snap.songId.isNotBlank()
+
+    // Smooth local progress interpolation between service updates
+    var displayPositionMs by remember(snap?.songId, snap?.positionMs, snap?.isPlaying) {
+        mutableLongStateOf(snap?.positionMs ?: 0L)
+    }
+    LaunchedEffect(snap?.songId, snap?.positionMs, snap?.isPlaying, snap?.durationMs) {
+        val basePos = snap?.positionMs ?: 0L
+        displayPositionMs = basePos
+        if (snap?.isPlaying == true) {
+            val dur = snap.durationMs
+            val startMs = System.currentTimeMillis()
+            while (true) {
+                delay(500L)
+                val next = basePos + (System.currentTimeMillis() - startMs)
+                displayPositionMs = if (dur > 0L) next.coerceAtMost(dur) else next
+            }
+        }
+    }
+
+    val durationMs = snap?.durationMs ?: 0L
+    val progress = if (durationMs > 0L) {
+        (displayPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
+    val statusDotColor = when {
+        !state.permissionGranted -> MiuixTheme.colorScheme.error
+        state.wearStatus.ready -> Color(0xFF34C759)
+        state.wearStatus.lastError.isNotBlank() -> MiuixTheme.colorScheme.error
+        else -> Color(0xFFFF9F0A)
+    }
+    val statusText = when {
+        !state.permissionGranted -> stringResource(R.string.status_need_perm)
+        !state.serviceConnected -> stringResource(R.string.status_waiting_bind)
+        state.wearStatus.ready -> stringResource(
+            R.string.status_connected_fmt,
+            stringResource(R.string.wear_title_prefix),
+        )
+        else -> stringResource(R.string.status_connecting)
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = stringResource(R.string.app_name),
                 scrollBehavior = scrollBehavior,
             )
         },
-        snackbarHost = {
-            SnackbarHost(state = snackbarHostState)
-        },
-    ) { innerPadding ->
-        val contentPadding = PaddingValues(
-            start = innerPadding.calculateStartPadding(layoutDirection),
-            top = innerPadding.calculateTopPadding(),
-            end = innerPadding.calculateEndPadding(layoutDirection),
-            bottom = innerPadding.calculateBottomPadding() + 16.dp,
-        )
-
+    ) { pagePadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -132,7 +336,369 @@ fun BandLyricScreen(
                 )
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             overscrollEffect = null,
-            contentPadding = contentPadding,
+            contentPadding = PaddingValues(
+                top = pagePadding.calculateTopPadding() + 4.dp,
+                bottom = pagePadding.calculateBottomPadding() + 16.dp,
+            ),
+        ) {
+            // 1. Capsulyric-style compact connection status pill
+            item(key = "home_status_pill") {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 14.dp),
+                    onClick = onStatusClick,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(statusDotColor),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = statusText,
+                            style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Medium),
+                            color = MiuixTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            // 2. Capsulyric-style hero playback card (only playback + live lyric + rematch)
+            item(key = "home_now_playing_card") {
+                SmallTitle(text = stringResource(R.string.section_now_playing))
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                    ) {
+                        val coverBitmap = remember(state.coverPreview) {
+                            state.coverPreview?.asImageBitmap()
+                        }
+                        val songTitle = snap?.title?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.song_waiting)
+                        val songArtist = if (hasSession) {
+                            snap!!.artist
+                        } else {
+                            stringResource(R.string.song_waiting_summary)
+                        }
+                        val sourceLabel = when {
+                            snap?.isFetchingOnlineLyric == true -> stringResource(R.string.btn_rematch_lyric_loading)
+                            !snap?.lyricSource.isNullOrBlank() -> stringResource(
+                                R.string.lyric_source_label,
+                                snap!!.lyricSource,
+                            )
+                            else -> stringResource(
+                                R.string.lyric_source_label,
+                                stringResource(R.string.lyric_source_none),
+                            )
+                        }
+
+                        // Cover + Title / Artist / Lyric Source
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(76.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MiuixTheme.colorScheme.secondaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (coverBitmap != null) {
+                                    Image(
+                                        bitmap = coverBitmap,
+                                        contentDescription = stringResource(R.string.cd_cover),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Icon(
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1, weight = SymbolWeights.Regular),
+                                        contentDescription = null,
+                                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                        modifier = Modifier.size(32.dp),
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(16.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = songTitle,
+                                    style = MiuixTheme.textStyles.title4.copy(fontWeight = FontWeight.Bold),
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = songArtist,
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (hasSession) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = sourceLabel,
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        // Live lyric preview line
+                        Text(
+                            text = "Lyric:",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val lyricDisplay = when {
+                            snap?.activeLyricLine?.isNotBlank() == true -> snap.activeLyricLine
+                            snap?.firstLyricPreview?.isNotBlank() == true -> snap.firstLyricPreview
+                            snap?.isFetchingOnlineLyric == true -> stringResource(R.string.btn_rematch_lyric_loading)
+                            hasSession -> stringResource(R.string.lyric_title_empty)
+                            else -> "—"
+                        }
+                        Text(
+                            text = lyricDisplay,
+                            style = MiuixTheme.textStyles.headline2.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (hasSession && (snap?.lyricCount ?: 0) > 0) {
+                                MiuixTheme.colorScheme.primary
+                            } else {
+                                MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        // Rematch online lyrics button (Capsulyric style full-width pill)
+                        Button(
+                            onClick = onRematchOnlineLyrics,
+                            enabled = hasSession && snap?.isFetchingOnlineLyric != true,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(),
+                        ) {
+                            Icon(
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh, weight = SymbolWeights.Medium),
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .padding(end = 8.dp)
+                                    .size(18.dp),
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (snap?.isFetchingOnlineLyric == true) {
+                                        R.string.btn_rematch_lyric_loading
+                                    } else {
+                                        R.string.btn_rematch_lyric
+                                    },
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        // Playback progress bar & timestamps
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth(),
+                            height = 6.dp,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = formatDurationMs(displayPositionMs),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            Text(
+                                text = formatDurationMs(durationMs),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Main playback controls: Prev | Play/Pause | Next | Like
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(
+                                onClick = { onMediaAction("prev") },
+                                enabled = hasSession,
+                                minWidth = 52.dp,
+                                minHeight = 52.dp,
+                            ) {
+                                Icon(
+                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.JumpPrevious, weight = SymbolWeights.Medium),
+                                    contentDescription = stringResource(R.string.cd_prev),
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { onMediaAction("play_pause") },
+                                enabled = hasSession,
+                                backgroundColor = MiuixTheme.colorScheme.primary,
+                                cornerRadius = 32.dp,
+                                minWidth = 64.dp,
+                                minHeight = 64.dp,
+                            ) {
+                                Icon(
+                                    painter = rememberSymbolPainter(
+                                        if (snap?.isPlaying == true) MiuixIcons.Symbol.PauseFill else MiuixIcons.Symbol.PlayFill,
+                                        weight = SymbolWeights.Medium,
+                                    ),
+                                    contentDescription = stringResource(
+                                        if (snap?.isPlaying == true) R.string.cd_pause else R.string.cd_play,
+                                    ),
+                                    tint = MiuixTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { onMediaAction("next") },
+                                enabled = hasSession,
+                                minWidth = 52.dp,
+                                minHeight = 52.dp,
+                            ) {
+                                Icon(
+                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.JumpNext, weight = SymbolWeights.Medium),
+                                    contentDescription = stringResource(R.string.cd_next),
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            }
+
+                            val isLiked = snap?.isLiked == true
+                            IconButton(
+                                onClick = { onMediaAction("toggle_like") },
+                                enabled = hasSession && (snap?.canLike == true),
+                                backgroundColor = if (isLiked) {
+                                    MiuixTheme.colorScheme.errorContainer
+                                } else {
+                                    Color.Unspecified
+                                },
+                                minWidth = 48.dp,
+                                minHeight = 48.dp,
+                            ) {
+                                Icon(
+                                    painter = rememberSymbolPainter(
+                                        if (isLiked) MiuixIcons.Symbol.FavoritesFill else MiuixIcons.Symbol.Favorites,
+                                        weight = SymbolWeights.Medium,
+                                    ),
+                                    contentDescription = stringResource(
+                                        if (isLiked) R.string.cd_unlike else R.string.cd_like,
+                                    ),
+                                    tint = if (isLiked) {
+                                        MiuixTheme.colorScheme.error
+                                    } else {
+                                        MiuixTheme.colorScheme.onSurfaceVariantActions
+                                    },
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPage(
+    state: BandLyricUiState,
+    onOpenPermissionSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onConnectBand: () -> Unit,
+    onResendSong: () -> Unit,
+    onSendCoverChange: (Boolean) -> Unit,
+    onUsePngChange: (Boolean) -> Unit,
+    onOnlineLyricsChange: (Boolean) -> Unit,
+    onOnlineLyricSourceChange: (Int) -> Unit,
+    onThemeModeChange: (Int) -> Unit,
+    onRefreshDiagnostic: () -> Unit,
+    onCopyDiagnostic: () -> Unit,
+) {
+    val scrollBehavior = MiuixScrollBehavior()
+
+    val themeItems = listOf(
+        stringResource(R.string.theme_system),
+        stringResource(R.string.theme_light),
+        stringResource(R.string.theme_dark),
+        stringResource(R.string.theme_monet),
+    )
+
+    val lyricSourceItems = listOf(
+        stringResource(R.string.lyric_src_auto),
+        stringResource(R.string.lyric_src_netease),
+        stringResource(R.string.lyric_src_lrclib),
+        stringResource(R.string.lyric_src_lrcapi),
+    )
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0),
+        topBar = {
+            TopAppBar(
+                title = stringResource(R.string.nav_settings),
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { pagePadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .scrollEndHaptic()
+                .overScrollVertical(
+                    onOffsetChanged = { scrollBehavior.state.overscrollOffset = it },
+                )
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            overscrollEffect = null,
+            contentPadding = PaddingValues(
+                top = pagePadding.calculateTopPadding(),
+                bottom = pagePadding.calculateBottomPadding() + 16.dp,
+            ),
         ) {
             // 1. 连接与权限
             item(key = "section_connection") {
@@ -258,167 +824,31 @@ fun BandLyricScreen(
                 }
             }
 
-            // 2. 正在播放
-            item(key = "section_now_playing") {
-                val snap = state.snapshot
-                SmallTitle(text = stringResource(R.string.section_now_playing))
+            // 2. 歌词获取
+            item(key = "section_lyrics") {
+                SmallTitle(text = stringResource(R.string.section_lyrics))
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),
                 ) {
-                    val coverBitmap = remember(state.coverPreview) {
-                        state.coverPreview?.asImageBitmap()
-                    }
-                    val playingLabel = if (snap?.isPlaying == true) {
-                        stringResource(R.string.song_playing)
-                    } else {
-                        stringResource(R.string.song_paused)
-                    }
-                    val songTitle = snap?.title?.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.song_waiting)
-                    val songSummary = if (snap != null && snap.songId.isNotBlank()) {
-                        val coverText = snap.coverSummary.ifBlank { if (snap.hasCover) "已获取" else "无" }
-                        "${snap.artist} · $playingLabel\n封面：$coverText · 背景：${snap.bgColor}"
-                    } else {
-                        stringResource(R.string.song_waiting_summary)
-                    }
-
-                    BasicComponent(
-                        title = songTitle,
-                        summary = songSummary,
-                        startAction = {
-                            Box(
-                                modifier = Modifier
-                                    .padding(end = 12.dp)
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MiuixTheme.colorScheme.secondaryContainer),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (coverBitmap != null) {
-                                    Image(
-                                        bitmap = coverBitmap,
-                                        contentDescription = stringResource(R.string.cd_cover),
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                } else {
-                                    Icon(
-                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1, weight = SymbolWeights.Regular),
-                                        contentDescription = null,
-                                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                }
-                            }
-                        },
+                    SwitchPreference(
+                        checked = state.settings.onlineLyricsEnabled,
+                        onCheckedChange = onOnlineLyricsChange,
+                        title = stringResource(R.string.pref_online_lyrics),
+                        summary = stringResource(R.string.pref_online_lyrics_summary),
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 
-                    val lyricCount = snap?.lyricCount ?: 0
-                    BasicComponent(
-                        title = if (lyricCount > 0) {
-                            stringResource(R.string.lyric_title_ok, lyricCount)
-                        } else {
-                            stringResource(R.string.lyric_title_empty)
-                        },
-                        summary = if (lyricCount > 0) {
-                            snap?.firstLyricPreview.orEmpty().ifBlank { "已解析时间轴歌词" }
-                        } else {
-                            stringResource(R.string.lyric_hint_empty)
-                        },
+                    OverlayDropdownPreference(
+                        items = lyricSourceItems,
+                        selectedIndex = state.settings.onlineLyricSourceIndex,
+                        title = stringResource(R.string.pref_online_source),
+                        enabled = state.settings.onlineLyricsEnabled,
+                        onSelectedIndexChange = onOnlineLyricSourceChange,
                     )
-
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-
-                    // Playback & favorite controls
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val hasSession = snap != null && snap.songId.isNotBlank()
-                        IconButton(
-                            onClick = { onMediaAction("prev") },
-                            enabled = hasSession,
-                            minWidth = 48.dp,
-                            minHeight = 48.dp,
-                        ) {
-                            Icon(
-                                painter = rememberSymbolPainter(MiuixIcons.Symbol.JumpPrevious, weight = SymbolWeights.Medium),
-                                contentDescription = stringResource(R.string.cd_prev),
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { onMediaAction("play_pause") },
-                            enabled = hasSession,
-                            backgroundColor = MiuixTheme.colorScheme.primary,
-                            cornerRadius = 24.dp,
-                            minWidth = 52.dp,
-                            minHeight = 52.dp,
-                        ) {
-                            Icon(
-                                painter = rememberSymbolPainter(
-                                    if (snap?.isPlaying == true) MiuixIcons.Symbol.Pause else MiuixIcons.Symbol.Play,
-                                    weight = SymbolWeights.Medium,
-                                ),
-                                contentDescription = stringResource(
-                                    if (snap?.isPlaying == true) R.string.cd_pause else R.string.cd_play,
-                                ),
-                                tint = MiuixTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(26.dp),
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { onMediaAction("next") },
-                            enabled = hasSession,
-                            minWidth = 48.dp,
-                            minHeight = 48.dp,
-                        ) {
-                            Icon(
-                                painter = rememberSymbolPainter(MiuixIcons.Symbol.JumpNext, weight = SymbolWeights.Medium),
-                                contentDescription = stringResource(R.string.cd_next),
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-
-                        val isLiked = snap?.isLiked == true
-                        IconButton(
-                            onClick = { onMediaAction("toggle_like") },
-                            enabled = hasSession && (snap?.canLike == true),
-                            backgroundColor = if (isLiked) {
-                                MiuixTheme.colorScheme.errorContainer
-                            } else {
-                                Color.Unspecified
-                            },
-                            minWidth = 48.dp,
-                            minHeight = 48.dp,
-                        ) {
-                            Icon(
-                                painter = rememberSymbolPainter(
-                                    if (isLiked) MiuixIcons.Symbol.FavoritesFill else MiuixIcons.Symbol.Favorites,
-                                    weight = SymbolWeights.Medium,
-                                ),
-                                contentDescription = stringResource(
-                                    if (isLiked) R.string.cd_unlike else R.string.cd_like,
-                                ),
-                                tint = if (isLiked) {
-                                    MiuixTheme.colorScheme.error
-                                } else {
-                                    MiuixTheme.colorScheme.onSurfaceVariantActions
-                                },
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                    }
                 }
             }
 
@@ -524,4 +954,11 @@ fun BandLyricScreen(
             }
         }
     }
+}
+
+private fun formatDurationMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val min = totalSec / 60L
+    val sec = totalSec % 60L
+    return String.format("%02d:%02d", min, sec)
 }
