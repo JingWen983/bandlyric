@@ -19,119 +19,14 @@
       </div>
     </div>
 
-    <!-- Single-page pre-mounted 2D flex stage (no outer <stack>, no opacity keyframes, JS ease-out single-axis transform via official Vela JSON.stringify format) -->
-    <div class="viewport" style="background-color: {{bgColor}};">
-      <div class="stage" style="background-color: {{bgColor}}; transform: {{stageTransform}};">
-        <!-- Top row: Cover (left, 0px) | Lyrics (right, 336px) -->
-        <div
-          class="stage-top-row"
-          style="background-color: {{bgColor}}; visibility: {{showTopRow ? 'visible' : 'hidden'}}; transform: {{rowTransform}};"
-        >
-          <!-- ==================== VIEW 1: COVER (ORIGIN) ==================== -->
-          <div
-            class="view-panel"
-            style="background-color: {{bgColor}};"
-            @swipe="onGestureSwipe"
-            @touchstart="onGestureTouchStart"
-            @touchmove="onGestureTouchMove"
-            @touchend="onGestureTouchEnd"
-          >
-            <div class="cover-body" style="background-color: {{bgColor}};">
-              <div class="cover-hero" onclick="onTapCoverHero">
-                <div class="cover-wrap">
-                  <image if="{{coverUri}}" class="cover-img" src="{{coverUri}}"></image>
-                  <div if="{{!coverUri}}" class="cover-placeholder">
-                    <image class="cover-note-icon" src="/common/icons/music_note.png"></image>
-                  </div>
-                </div>
-                <text class="cover-title">{{title}}</text>
-                <text class="cover-artist">{{artist}}</text>
-              </div>
-
-              <div class="cover-controls-bar">
-                <div class="pill-btn {{prevBtnPressed ? 'btn-pressed' : ''}}" onclick="onPrev">
-                  <image class="pill-icon {{prevIconAnim}}" src="/common/icons/prev.png"></image>
-                </div>
-
-                <div class="play-slot" style="visibility: {{showCoverPlayBtn ? 'visible' : 'hidden'}};">
-                  <stack class="play-ring-lg">
-                    <progress type="arc" class="play-arc-lg" percent="{{progressPercent}}"></progress>
-                    <div class="play-inner-wrap-lg">
-                      <div class="play-inner-btn-lg {{playBtnPressed ? 'btn-pressed' : ''}}" onclick="onPlayPause">
-                        <image if="{{isPlaying}}" class="play-icon-lg {{playIconAnim}}" src="/common/icons/pause.png"></image>
-                        <image if="{{!isPlaying}}" class="play-icon-lg {{playIconAnim}}" src="/common/icons/play.png"></image>
-                      </div>
-                    </div>
-                  </stack>
-                </div>
-
-                <div class="pill-btn {{nextBtnPressed ? 'btn-pressed' : ''}}" onclick="onNext">
-                  <image class="pill-icon {{nextIconAnim}}" src="/common/icons/next.png"></image>
-                </div>
-              </div>
-
-              <!-- Subtle bottom pill hinting "More" page below -->
-              <div class="more-cue-wrap">
-                <div class="more-cue-pill"></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- ==================== VIEW 2: LYRICS (RIGHT OF COVER) ==================== -->
-          <div
-            class="view-panel"
-            style="background-color: {{bgColor}};"
-            @swipe="onGestureSwipe"
-            @touchstart="onGestureTouchStart"
-            @touchmove="onGestureTouchMove"
-            @touchend="onGestureTouchEnd"
-          >
-            <div class="lyrics-body" style="background-color: {{bgColor}};">
-              <div
-                class="lyric-area"
-                @swipe="onGestureSwipe"
-                @touchstart="onGestureTouchStart"
-                @touchmove="onGestureTouchMove"
-                @touchend="onGestureTouchEnd"
-              >
-                <text class="lyric-far">{{prev2Line}}</text>
-                <text class="lyric-near">{{prevLine}}</text>
-                <text class="lyric-curr {{lyricLineAnim}}">{{currLine}}</text>
-                <text if="{{currTrans}}" class="lyric-trans {{lyricLineAnim}}">{{currTrans}}</text>
-                <text class="lyric-near">{{nextLine}}</text>
-                <text class="lyric-far">{{next2Line}}</text>
-              </div>
-
-              <!-- Bottom bar: Play/Pause (left) & Favorite Heart (right) -->
-              <div class="lyrics-controls-bar">
-                <div
-                  class="play-slot-sm"
-                  style="visibility: {{showLyricsPlayBtn ? 'visible' : 'hidden'}}; transform: {{lyricsPlayTransform}};"
-                >
-                  <stack class="play-ring-sm">
-                    <progress type="arc" class="play-arc-sm" percent="{{progressPercent}}"></progress>
-                    <div class="play-inner-wrap-sm">
-                      <div class="play-inner-btn-sm {{playBtnPressed ? 'btn-pressed' : ''}}" onclick="onPlayPause">
-                        <image if="{{isPlaying}}" class="play-icon-sm {{playIconAnim}}" src="/common/icons/pause.png"></image>
-                        <image if="{{!isPlaying}}" class="play-icon-sm {{playIconAnim}}" src="/common/icons/play.png"></image>
-                      </div>
-                    </div>
-                  </stack>
-                </div>
-
-                <div
-                  class="like-btn {{isLiked ? (likeBtnPressed ? 'like-btn-active-press' : 'like-btn-active') : (likeBtnPressed ? 'btn-pressed' : '')}}"
-                  onclick="onToggleLike"
-                >
-                  <image if="{{isLiked}}" class="like-icon {{likeIconAnim}}" src="/common/icons/heart_filled.png"></image>
-                  <image if="{{!isLiked}}" class="like-icon {{likeIconAnim}}" src="/common/icons/heart_outline.png"></image>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Bottom row: More (below Cover, y = 428px; always visible so buttons render properly on launch, clipped by .viewport) -->
+    <!-- Viewport stack (336x428) with explicit bgColor everywhere, zero opacity keyframes, zero position: absolute/fixed -->
+    <stack class="viewport-stack" style="background-color: {{bgColor}};">
+      <!-- Layer 1: Cover (left, 0px) | Lyrics (right, 336px) -->
+      <div
+        class="stage-top-row"
+        style="background-color: {{bgColor}}; visibility: {{showTopRow ? 'visible' : 'hidden'}}; transform: {{rowTransform}};"
+      >
+        <!-- ==================== VIEW 1: COVER (ORIGIN) ==================== -->
         <div
           class="view-panel"
           style="background-color: {{bgColor}};"
@@ -140,54 +35,168 @@
           @touchmove="onGestureTouchMove"
           @touchend="onGestureTouchEnd"
         >
-          <div class="more-content" style="background-color: {{bgColor}};">
-            <!-- Progress & Seek Card -->
-            <div class="more-card more-card-progress">
-              <div class="card-head">
-                <text class="card-label">播放进度</text>
-                <text class="card-value">{{posText}} / {{durText}}</text>
-              </div>
-              <div class="more-progress-track">
-                <div class="more-progress-fill" style="width: {{progressPercent}}%;"></div>
-              </div>
-              <div class="seek-row">
-                <div class="seek-btn {{seekBackPressed ? 'btn-pressed' : ''}}" onclick="onSeekBack">
-                  <text class="seek-text">-15s</text>
+          <div class="cover-body" style="background-color: {{bgColor}};">
+            <div class="cover-hero" onclick="onTapCoverHero">
+              <div class="cover-wrap">
+                <image if="{{coverUri}}" class="cover-img" src="{{coverUri}}"></image>
+                <div if="{{!coverUri}}" class="cover-placeholder">
+                  <image class="cover-note-icon" src="/common/icons/music_note.png"></image>
                 </div>
-                <div class="seek-btn {{seekFwdPressed ? 'btn-pressed' : ''}}" onclick="onSeekForward">
-                  <text class="seek-text">+15s</text>
-                </div>
+              </div>
+              <text class="cover-title">{{title}}</text>
+              <text class="cover-artist">{{artist}}</text>
+            </div>
+
+            <div class="cover-controls-bar">
+              <div class="pill-btn {{prevBtnPressed ? 'btn-pressed' : ''}}" onclick="onPrev">
+                <image class="pill-icon {{prevIconAnim}}" src="/common/icons/prev.png"></image>
+              </div>
+
+              <div class="play-slot" style="visibility: {{showCoverPlayBtn ? 'visible' : 'hidden'}};">
+                <stack class="play-ring-lg">
+                  <progress type="arc" class="play-arc-lg" percent="{{progressPercent}}"></progress>
+                  <div class="play-inner-wrap-lg">
+                    <div class="play-inner-btn-lg {{playBtnPressed ? 'btn-pressed' : ''}}" onclick="onPlayPause">
+                      <image if="{{isPlaying}}" class="play-icon-lg {{playIconAnim}}" src="/common/icons/pause.png"></image>
+                      <image if="{{!isPlaying}}" class="play-icon-lg {{playIconAnim}}" src="/common/icons/play.png"></image>
+                    </div>
+                  </div>
+                </stack>
+              </div>
+
+              <div class="pill-btn {{nextBtnPressed ? 'btn-pressed' : ''}}" onclick="onNext">
+                <image class="pill-icon {{nextIconAnim}}" src="/common/icons/next.png"></image>
               </div>
             </div>
 
-            <!-- Volume Control Card -->
-            <div class="more-card more-card-volume">
-              <div class="card-head">
-                <text class="card-label">手机音量</text>
-                <text class="card-value">{{volumeText}}</text>
-              </div>
-              <div class="vol-row">
-                <div class="vol-btn {{volDownPressed ? 'btn-pressed' : ''}}" onclick="onVolumeDown">
-                  <image class="vol-icon {{volDownIconAnim}}" src="/common/icons/vol_down.png"></image>
-                </div>
-                <div class="vol-track">
-                  <div class="vol-fill" style="width: {{volumeBarPct}}%;"></div>
-                </div>
-                <div class="vol-btn {{volUpPressed ? 'btn-pressed' : ''}}" onclick="onVolumeUp">
-                  <image class="vol-icon {{volUpIconAnim}}" src="/common/icons/vol_up.png"></image>
-                </div>
-              </div>
+            <!-- Subtle bottom pill hinting "More" page below -->
+            <div class="more-cue-wrap">
+              <div class="more-cue-pill"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== VIEW 2: LYRICS (RIGHT OF COVER) ==================== -->
+        <div
+          class="view-panel"
+          style="background-color: {{bgColor}};"
+          @swipe="onGestureSwipe"
+          @touchstart="onGestureTouchStart"
+          @touchmove="onGestureTouchMove"
+          @touchend="onGestureTouchEnd"
+        >
+          <div class="lyrics-body" style="background-color: {{bgColor}};">
+            <div
+              class="lyric-area"
+              @swipe="onGestureSwipe"
+              @touchstart="onGestureTouchStart"
+              @touchmove="onGestureTouchMove"
+              @touchend="onGestureTouchEnd"
+            >
+              <text class="lyric-far">{{prev2Line}}</text>
+              <text class="lyric-near">{{prevLine}}</text>
+              <text class="lyric-curr {{lyricLineAnim}}">{{currLine}}</text>
+              <text if="{{currTrans}}" class="lyric-trans {{lyricLineAnim}}">{{currTrans}}</text>
+              <text class="lyric-near">{{nextLine}}</text>
+              <text class="lyric-far">{{next2Line}}</text>
             </div>
 
-            <!-- Manual Sync Action Pill -->
-            <div class="sync-pill {{syncBtnPressed ? 'sync-pill-pressed' : ''}}" onclick="onRequestSync">
-              <image class="sync-icon {{syncIconAnim}}" src="/common/icons/sync.png"></image>
-              <text class="sync-text">刷新同步</text>
+            <!-- Bottom bar: Play/Pause (left) & Favorite Heart (right) -->
+            <div class="lyrics-controls-bar">
+              <div
+                class="play-slot-sm"
+                style="visibility: {{showLyricsPlayBtn ? 'visible' : 'hidden'}};"
+              >
+                <stack class="play-ring-sm">
+                  <progress type="arc" class="play-arc-sm" percent="{{progressPercent}}"></progress>
+                  <div class="play-inner-wrap-sm">
+                    <div class="play-inner-btn-sm {{playBtnPressed ? 'btn-pressed' : ''}}" onclick="onPlayPause">
+                      <image if="{{isPlaying}}" class="play-icon-sm {{playIconAnim}}" src="/common/icons/pause.png"></image>
+                      <image if="{{!isPlaying}}" class="play-icon-sm {{playIconAnim}}" src="/common/icons/play.png"></image>
+                    </div>
+                  </div>
+                </stack>
+              </div>
+
+              <div
+                class="like-btn {{isLiked ? (likeBtnPressed ? 'like-btn-active-press' : 'like-btn-active') : (likeBtnPressed ? 'btn-pressed' : '')}}"
+                onclick="onToggleLike"
+              >
+                <image if="{{isLiked}}" class="like-icon {{likeIconAnim}}" src="/common/icons/heart_filled.png"></image>
+                <image if="{{!isLiked}}" class="like-icon {{likeIconAnim}}" src="/common/icons/heart_outline.png"></image>
+              </div>
             </div>
           </div>
         </div>
       </div>
-    </div>
+
+      <!-- Layer 2: More view (mounted cleanly at viewport origin y=0 when settled; flat structure without nested border-radius+rgba cards) -->
+      <div
+        if="{{showMoreLayer}}"
+        class="more-layer"
+        style="background-color: {{bgColor}}; transform: {{moreTransform}};"
+        @swipe="onGestureSwipe"
+        @touchstart="onGestureTouchStart"
+        @touchmove="onGestureTouchMove"
+        @touchend="onGestureTouchEnd"
+      >
+        <div class="more-content" style="background-color: {{bgColor}};">
+          <!-- Progress & Seek Section -->
+          <div class="more-section">
+            <div class="card-head">
+              <text class="card-label">播放进度</text>
+              <text class="card-value">{{posText}} / {{durText}}</text>
+            </div>
+            <div class="more-progress-track">
+              <div class="more-progress-fill" style="width: {{progressPercent}}%;"></div>
+            </div>
+            <div class="seek-row">
+              <div class="seek-btn {{seekBackPressed ? 'btn-pressed' : ''}}" onclick="onSeekBack">
+                <text class="seek-text">-15s</text>
+              </div>
+              <div class="seek-btn {{seekFwdPressed ? 'btn-pressed' : ''}}" onclick="onSeekForward">
+                <text class="seek-text">+15s</text>
+              </div>
+            </div>
+          </div>
+
+          <div class="more-divider"></div>
+
+          <!-- Volume Control Section -->
+          <div class="more-section">
+            <div class="card-head">
+              <text class="card-label">手机音量</text>
+              <text class="card-value">{{volumeText}}</text>
+            </div>
+            <div class="vol-row">
+              <div class="vol-btn {{volDownPressed ? 'btn-pressed' : ''}}" onclick="onVolumeDown">
+                <image class="vol-icon {{volDownIconAnim}}" src="/common/icons/vol_down.png"></image>
+              </div>
+              <div class="vol-track">
+                <div class="vol-fill" style="width: {{volumeBarPct}}%;"></div>
+              </div>
+              <div class="vol-btn {{volUpPressed ? 'btn-pressed' : ''}}" onclick="onVolumeUp">
+                <image class="vol-icon {{volUpIconAnim}}" src="/common/icons/vol_up.png"></image>
+              </div>
+            </div>
+          </div>
+
+          <!-- Manual Sync Action Pill -->
+          <div class="sync-pill {{syncBtnPressed ? 'sync-pill-pressed' : ''}}" onclick="onRequestSync">
+            <image class="sync-icon {{syncIconAnim}}" src="/common/icons/sync.png"></image>
+            <text class="sync-text">刷新同步</text>
+          </div>
+        </div>
+      </div>
+
+      <!-- Layer 3: Single unclipped shared-element Play/Pause button (only mounted during Cover <-> Lyrics horizontal slide) -->
+      <div if="{{sharedPlayActive}}" class="play-overlay-wrap">
+        <div class="play-float-btn" style="transform: {{sharedPlayTransform}};">
+          <image if="{{isPlaying}}" class="play-float-icon" src="/common/icons/pause.png"></image>
+          <image if="{{!isPlaying}}" class="play-float-icon" src="/common/icons/play.png"></image>
+        </div>
+      </div>
+    </stack>
 
     <text if="{{toastText}}" class="toast">{{toastText}}</text>
   </div>
@@ -217,7 +226,8 @@ const SWIPE_ENTER_THRESHOLD_PX = 38
 const SWIPE_EXIT_THRESHOLD_PX = 56
 const AXIS_DOMINANCE_RATIO = 1.25
 
-const LYRICS_PLAY_OFFSET_AT_COVER = -220
+const SHARED_PLAY_START_X = 134
+const SHARED_PLAY_END_X = 18
 
 function makeTranslateX(px) {
   return JSON.stringify({ translateX: Math.round(px) + 'px' })
@@ -442,12 +452,14 @@ export default {
     viewMode: 'cover',
     headerTitle: 'BandLyric',
     isTransitioning: false,
-    stageTransform: '{"translateY":"0px"}',
     rowTransform: '{"translateX":"0px"}',
+    moreTransform: '{"translateY":"428px"}',
     showTopRow: true,
+    showMoreLayer: false,
     showCoverPlayBtn: true,
     showLyricsPlayBtn: false,
-    lyricsPlayTransform: '{"translateX":"0px"}',
+    sharedPlayActive: false,
+    sharedPlayTransform: '{"translateX":"134px"}',
 
     // Press highlight state (safe static rounded bg color swap)
     prevBtnPressed: false,
@@ -614,11 +626,11 @@ export default {
   },
 
   updateSharedPlayFrame(progressToLyrics) {
-    // Lyrics panel sits at x = +336px inside stage-top-row; compensate with -220 * (1 - p)
-    // so screen x smoothly travels from Cover center (168px) to Lyrics left (52px).
-    // Since Lyrics panel is painted after Cover panel, this single in-flow button stays on top with zero position: fixed.
+    // Moves the single unclipped 68x68 play button inside full-width viewport-stack overlay:
+    // Cover center (134 + 34 = 168px) <-> Lyrics left center (18 + 34 = 52px)
     const p = Math.min(1, Math.max(0, progressToLyrics))
-    this.lyricsPlayTransform = makeTranslateX(LYRICS_PLAY_OFFSET_AT_COVER * (1 - p))
+    const x = SHARED_PLAY_START_X + (SHARED_PLAY_END_X - SHARED_PLAY_START_X) * p
+    this.sharedPlayTransform = makeTranslateX(x)
   },
 
   transitionTo(target) {
@@ -647,14 +659,15 @@ export default {
       const endP = toLyrics ? 1 : 0
 
       this.showTopRow = true
-      this.stageTransform = makeTranslateY(0)
+      this.showMoreLayer = false
       this.rowTransform = makeTranslateX(startX)
-      // Hide Cover's Play/Pause button and let Lyrics's in-flow Play/Pause button glide smoothly on top
+      // Hide both static Play/Pause buttons and mount the single unclipped overlay button
       this.showCoverPlayBtn = false
+      this.showLyricsPlayBtn = false
       this.updateSharedPlayFrame(startP)
-      this.showLyricsPlayBtn = true
+      this.sharedPlayActive = true
 
-      // Wait one tick so the starting frame is painted before motion begins
+      // Wait one tick so the overlay button & starting frame are painted before motion begins
       startDelayTimer = setTimeout(() => {
         startDelayTimer = null
         const startTs = Date.now()
@@ -670,16 +683,17 @@ export default {
       }, START_DELAY_MS)
     } else {
       const toMore = target === 'more'
-      const startY = toMore ? 0 : -428
-      const endY = toMore ? -428 : 0
+      const startY = toMore ? 428 : 0
+      const endY = toMore ? 0 : 428
 
-      // Ensure top row is visible BEFORE the first animated frame (fixes More->Cover snap)
+      // Keep Cover mounted cleanly behind while More layer slides in/out across viewport origin (0, 0)
       this.showTopRow = true
       this.showCoverPlayBtn = true
       this.showLyricsPlayBtn = false
-      this.lyricsPlayTransform = makeTranslateX(0)
+      this.sharedPlayActive = false
       this.rowTransform = makeTranslateX(0)
-      this.stageTransform = makeTranslateY(startY)
+      this.moreTransform = makeTranslateY(startY)
+      this.showMoreLayer = true
 
       startDelayTimer = setTimeout(() => {
         startDelayTimer = null
@@ -687,7 +701,7 @@ export default {
         animFrameTimer = setInterval(() => {
           const t = Math.min(1, (Date.now() - startTs) / TRANSITION_MS)
           const eased = easeOutCubic(t)
-          this.stageTransform = makeTranslateY(startY + (endY - startY) * eased)
+          this.moreTransform = makeTranslateY(startY + (endY - startY) * eased)
           if (t >= 1) {
             this.settleView(target)
           }
@@ -700,29 +714,30 @@ export default {
     this.clearTransitionTimers()
     this.viewMode = target
     this.updateHeaderTitle(target)
+    this.sharedPlayActive = false
     if (target === 'cover') {
-      this.stageTransform = makeTranslateY(0)
       this.rowTransform = makeTranslateX(0)
+      this.moreTransform = makeTranslateY(428)
       this.showTopRow = true
+      this.showMoreLayer = false
       this.showCoverPlayBtn = true
       this.showLyricsPlayBtn = false
-      this.lyricsPlayTransform = makeTranslateX(0)
       // Cooldown protects against immediate accidental exit right after returning from lyrics
       enteredCoverTs = Date.now()
     } else if (target === 'lyrics') {
-      this.stageTransform = makeTranslateY(0)
       this.rowTransform = makeTranslateX(-336)
+      this.moreTransform = makeTranslateY(428)
       this.showTopRow = true
+      this.showMoreLayer = false
       this.showCoverPlayBtn = false
       this.showLyricsPlayBtn = true
-      this.lyricsPlayTransform = makeTranslateX(0)
     } else {
-      this.stageTransform = makeTranslateY(-428)
       this.rowTransform = makeTranslateX(0)
+      this.moreTransform = makeTranslateY(0)
       this.showTopRow = false
+      this.showMoreLayer = true
       this.showCoverPlayBtn = true
       this.showLyricsPlayBtn = false
-      this.lyricsPlayTransform = makeTranslateX(0)
     }
     this.isTransitioning = false
   },
@@ -1490,22 +1505,11 @@ export default {
   color: #ffffff;
 }
 
-.viewport {
+.viewport-stack {
   width: 336px;
   height: 428px;
   flex-shrink: 0;
   overflow: hidden;
-  flex-direction: column;
-  align-items: flex-start;
-  background-color: #000000;
-}
-
-.stage {
-  width: 672px;
-  height: 856px;
-  flex-shrink: 0;
-  flex-direction: column;
-  align-items: flex-start;
   background-color: #000000;
 }
 
@@ -1524,6 +1528,40 @@ export default {
   flex-shrink: 0;
   flex-direction: column;
   background-color: #000000;
+}
+
+.more-layer {
+  width: 336px;
+  height: 428px;
+  flex-shrink: 0;
+  flex-direction: column;
+  background-color: #000000;
+}
+
+.play-overlay-wrap {
+  width: 336px;
+  height: 428px;
+  flex-shrink: 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding-bottom: 26px;
+  background-color: transparent;
+}
+
+.play-float-btn {
+  width: 68px;
+  height: 68px;
+  flex-shrink: 0;
+  border-radius: 34px;
+  background-color: rgba(255, 255, 255, 0.22);
+  justify-content: center;
+  align-items: center;
+}
+
+.play-float-icon {
+  width: 28px;
+  height: 28px;
 }
 
 /* ==================== VIEW 1: COVER ==================== */
@@ -1848,7 +1886,7 @@ export default {
   transform-origin: 15px 15px;
 }
 
-/* ==================== VIEW 3: MORE ==================== */
+/* ==================== VIEW 3: MORE (flat layout at viewport origin, no nested border-radius+rgba cards) ==================== */
 
 .more-content {
   width: 336px;
@@ -1856,36 +1894,31 @@ export default {
   flex-shrink: 0;
   flex-direction: column;
   justify-content: flex-start;
-  padding-left: 16px;
-  padding-right: 16px;
-  padding-top: 16px;
-  padding-bottom: 16px;
+  padding-left: 18px;
+  padding-right: 18px;
+  padding-top: 22px;
+  padding-bottom: 22px;
   background-color: #000000;
 }
 
-.more-card {
-  width: 304px;
+.more-section {
+  width: 300px;
   flex-shrink: 0;
-  border-radius: 22px;
-  background-color: rgba(255, 255, 255, 0.10);
   flex-direction: column;
-  padding-left: 18px;
-  padding-right: 18px;
-  padding-top: 16px;
-  padding-bottom: 16px;
-  margin-bottom: 18px;
+  background-color: transparent;
 }
 
-.more-card-progress {
-  height: 152px;
-}
-
-.more-card-volume {
-  height: 132px;
+.more-divider {
+  width: 300px;
+  height: 1px;
+  flex-shrink: 0;
+  background-color: rgba(255, 255, 255, 0.14);
+  margin-top: 22px;
+  margin-bottom: 22px;
 }
 
 .card-head {
-  width: 268px;
+  width: 300px;
   height: 26px;
   flex-shrink: 0;
   flex-direction: row;
@@ -1895,7 +1928,7 @@ export default {
 }
 
 .card-label {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: bold;
   color: #ffffff;
 }
@@ -1906,7 +1939,7 @@ export default {
 }
 
 .more-progress-track {
-  width: 268px;
+  width: 300px;
   height: 8px;
   flex-shrink: 0;
   border-radius: 4px;
@@ -1921,8 +1954,8 @@ export default {
 }
 
 .seek-row {
-  width: 268px;
-  height: 48px;
+  width: 300px;
+  height: 54px;
   flex-shrink: 0;
   flex-direction: row;
   justify-content: space-between;
@@ -1930,24 +1963,24 @@ export default {
 }
 
 .seek-btn {
-  width: 126px;
-  height: 48px;
+  width: 140px;
+  height: 54px;
   flex-shrink: 0;
-  border-radius: 24px;
+  border-radius: 27px;
   background-color: rgba(255, 255, 255, 0.18);
   justify-content: center;
   align-items: center;
 }
 
 .seek-text {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: bold;
   color: #ffffff;
 }
 
 .vol-row {
-  width: 268px;
-  height: 48px;
+  width: 300px;
+  height: 54px;
   flex-shrink: 0;
   flex-direction: row;
   justify-content: space-between;
@@ -1955,10 +1988,10 @@ export default {
 }
 
 .vol-btn {
-  width: 64px;
-  height: 48px;
+  width: 68px;
+  height: 54px;
   flex-shrink: 0;
-  border-radius: 24px;
+  border-radius: 27px;
   background-color: rgba(255, 255, 255, 0.18);
   justify-content: center;
   align-items: center;
@@ -1972,7 +2005,7 @@ export default {
 }
 
 .vol-track {
-  width: 116px;
+  width: 136px;
   height: 8px;
   flex-shrink: 0;
   border-radius: 4px;
@@ -1986,14 +2019,15 @@ export default {
 }
 
 .sync-pill {
-  width: 304px;
+  width: 300px;
   height: 56px;
   flex-shrink: 0;
   border-radius: 28px;
-  background-color: rgba(255, 255, 255, 0.16);
+  background-color: rgba(255, 255, 255, 0.18);
   flex-direction: row;
   justify-content: center;
   align-items: center;
+  margin-top: 28px;
 }
 
 .sync-icon {
