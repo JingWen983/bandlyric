@@ -243,6 +243,9 @@ class MainActivity : ComponentActivity() {
                     onOnlineLyricSourceChange = { index ->
                         BandLyricPrefs.setOnlineLyricSourceIndex(context, index)
                     },
+                    onUseGlassChange = { enabled ->
+                        BandLyricPrefs.setUseGlass(context, enabled)
+                    },
                     onThemeModeChange = { index ->
                         BandLyricPrefs.setColorModeIndex(context, index)
                     },

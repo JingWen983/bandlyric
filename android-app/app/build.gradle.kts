@@ -22,8 +22,8 @@ android {
         applicationId = "com.bandlyric.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "0.9.7"
+        versionCode = 24
+        versionName = "0.9.8"
     }
 
     signingConfigs {
@@ -65,4 +65,5 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc06")
     implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-rc06")
     implementation("top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc06")
 }

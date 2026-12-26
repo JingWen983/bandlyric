@@ -75,6 +75,8 @@
     <string name="pref_use_png">封面改用 PNG 格式</string>
     <string name="pref_use_png_summary">保留透明圆角并自动阶梯压缩至 ≤24KB</string>
     <string name="pref_use_png_disabled_summary">需先开启「发送专辑封面」</string>
+    <string name="pref_use_glass">液态玻璃效果</string>
+    <string name="pref_use_glass_summary">在顶栏、底部悬浮导航和下拉菜单启用 Glass 实时背景模糊（需 Android 13+）</string>
     <string name="pref_theme">外观主题</string>
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>

@@ -74,6 +74,13 @@ import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
@@ -127,6 +134,7 @@ fun BandLyricScreen(
     onUsePngChange: (Boolean) -> Unit,
     onOnlineLyricsChange: (Boolean) -> Unit,
     onOnlineLyricSourceChange: (Int) -> Unit,
+    onUseGlassChange: (Boolean) -> Unit,
     onThemeModeChange: (Int) -> Unit,
     onRefreshDiagnostic: () -> Unit,
     onCopyDiagnostic: () -> Unit,
@@ -134,6 +142,8 @@ fun BandLyricScreen(
     val destinations = remember { AppDestination.entries.toList() }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { destinations.size })
     val scope = rememberCoroutineScope()
+    val useGlass = state.settings.useGlass
+    val shellBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
 
     // Selection coordinator prevents indicator bounce on bottom-bar clicks vs swipes
     var selectedIndex by remember { mutableIntStateOf(0) }
@@ -190,6 +200,13 @@ fun BandLyricScreen(
     val homeLabel = stringResource(R.string.nav_home)
     val settingsLabel = stringResource(R.string.nav_settings)
 
+    val navItems = remember(homeIcon, settingsIcon, homeLabel, settingsLabel) {
+        listOf(
+            GlassNavigationItem(icon = homeIcon, label = homeLabel),
+            GlassNavigationItem(icon = settingsIcon, label = settingsLabel),
+        )
+    }
+
     val navItemColors = NavigationBarDefaults.navigationBarItemColors(
         unselectedContentColor = MiuixTheme.colorScheme.onSurfaceVariantActions,
         selectedContentColor = MiuixTheme.colorScheme.primary,
@@ -203,62 +220,83 @@ fun BandLyricScreen(
             SnackbarHost(state = snackbarHostState)
         },
         bottomBar = {
-            FloatingNavigationBar(
-                color = MiuixTheme.colorScheme.surfaceContainer,
-            ) {
-                FloatingNavigationBarItem(
-                    selected = selectedIndex == 0,
-                    onClick = { selectDestination(0) },
-                    icon = homeIcon,
-                    label = homeLabel,
-                    colors = navItemColors,
+            if (useGlass) {
+                GlassNavigationBar(
+                    items = navItems,
+                    selectedIndex = selectedIndex,
+                    onSelect = { selectDestination(it) },
+                    backdrop = shellBackdrop,
                 )
-                FloatingNavigationBarItem(
-                    selected = selectedIndex == 1,
-                    onClick = { selectDestination(1) },
-                    icon = settingsIcon,
-                    label = settingsLabel,
-                    colors = navItemColors,
-                )
+            } else {
+                FloatingNavigationBar(
+                    color = MiuixTheme.colorScheme.surfaceContainer,
+                ) {
+                    FloatingNavigationBarItem(
+                        selected = selectedIndex == 0,
+                        onClick = { selectDestination(0) },
+                        icon = homeIcon,
+                        label = homeLabel,
+                        colors = navItemColors,
+                    )
+                    FloatingNavigationBarItem(
+                        selected = selectedIndex == 1,
+                        onClick = { selectDestination(1) },
+                        icon = settingsIcon,
+                        label = settingsLabel,
+                        colors = navItemColors,
+                    )
+                }
             }
         },
     ) { innerPadding ->
-        HorizontalPager(
-            state = pagerState,
+        val bottomBarPadding = innerPadding.calculateBottomPadding()
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding),
-            overscrollEffect = null,
-        ) { page ->
-            when (destinations[page]) {
-                AppDestination.Home -> HomePlaybackPage(
-                    state = state,
-                    onStatusClick = {
-                        if (!state.permissionGranted) {
-                            onOpenPermissionSettings()
-                        } else {
-                            selectDestination(1)
-                        }
-                    },
-                    onMediaAction = onMediaAction,
-                    onRematchOnlineLyrics = onRematchOnlineLyrics,
-                )
+                .then(if (useGlass) Modifier.layerBackdrop(shellBackdrop) else Modifier),
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .consumeWindowInsets(innerPadding),
+                overscrollEffect = null,
+            ) { page ->
+                when (destinations[page]) {
+                    AppDestination.Home -> HomePlaybackPage(
+                        state = state,
+                        useGlass = useGlass,
+                        bottomBarPadding = bottomBarPadding,
+                        onStatusClick = {
+                            if (!state.permissionGranted) {
+                                onOpenPermissionSettings()
+                            } else {
+                                selectDestination(1)
+                            }
+                        },
+                        onMediaAction = onMediaAction,
+                        onRematchOnlineLyrics = onRematchOnlineLyrics,
+                    )
 
-                AppDestination.Settings -> SettingsPage(
-                    state = state,
-                    onOpenPermissionSettings = onOpenPermissionSettings,
-                    onOpenBatterySettings = onOpenBatterySettings,
-                    onConnectBand = onConnectBand,
-                    onResendSong = onResendSong,
-                    onSendCoverChange = onSendCoverChange,
-                    onUsePngChange = onUsePngChange,
-                    onOnlineLyricsChange = onOnlineLyricsChange,
-                    onOnlineLyricSourceChange = onOnlineLyricSourceChange,
-                    onThemeModeChange = onThemeModeChange,
-                    onRefreshDiagnostic = onRefreshDiagnostic,
-                    onCopyDiagnostic = onCopyDiagnostic,
-                )
+                    AppDestination.Settings -> SettingsPage(
+                        state = state,
+                        useGlass = useGlass,
+                        shellBackdrop = shellBackdrop,
+                        bottomBarPadding = bottomBarPadding,
+                        onOpenPermissionSettings = onOpenPermissionSettings,
+                        onOpenBatterySettings = onOpenBatterySettings,
+                        onConnectBand = onConnectBand,
+                        onResendSong = onResendSong,
+                        onSendCoverChange = onSendCoverChange,
+                        onUsePngChange = onUsePngChange,
+                        onOnlineLyricsChange = onOnlineLyricsChange,
+                        onOnlineLyricSourceChange = onOnlineLyricSourceChange,
+                        onUseGlassChange = onUseGlassChange,
+                        onThemeModeChange = onThemeModeChange,
+                        onRefreshDiagnostic = onRefreshDiagnostic,
+                        onCopyDiagnostic = onCopyDiagnostic,
+                    )
+                }
             }
         }
     }
@@ -267,11 +305,14 @@ fun BandLyricScreen(
 @Composable
 private fun HomePlaybackPage(
     state: BandLyricUiState,
+    useGlass: Boolean,
+    bottomBarPadding: androidx.compose.ui.unit.Dp,
     onStatusClick: () -> Unit,
     onMediaAction: (String) -> Unit,
     onRematchOnlineLyrics: () -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
+    val pageBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val snap = state.snapshot
     val hasSession = snap != null && snap.songId.isNotBlank()
 
@@ -321,15 +362,25 @@ private fun HomePlaybackPage(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            TopAppBar(
-                title = stringResource(R.string.app_name),
-                scrollBehavior = scrollBehavior,
-            )
+            if (useGlass) {
+                GlassTopAppBar(
+                    title = stringResource(R.string.app_name),
+                    progressiveBlur = true,
+                    backdrop = pageBackdrop,
+                    scrollBehavior = scrollBehavior,
+                )
+            } else {
+                TopAppBar(
+                    title = stringResource(R.string.app_name),
+                    scrollBehavior = scrollBehavior,
+                )
+            }
         },
     ) { pagePadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (useGlass) Modifier.layerBackdrop(pageBackdrop) else Modifier)
                 .scrollEndHaptic()
                 .overScrollVertical(
                     onOffsetChanged = { scrollBehavior.state.overscrollOffset = it },
@@ -338,7 +389,7 @@ private fun HomePlaybackPage(
             overscrollEffect = null,
             contentPadding = PaddingValues(
                 top = pagePadding.calculateTopPadding() + 4.dp,
-                bottom = pagePadding.calculateBottomPadding() + 16.dp,
+                bottom = bottomBarPadding + 16.dp,
             ),
         ) {
             // 1. Capsulyric-style compact connection status pill
@@ -647,6 +698,9 @@ private fun HomePlaybackPage(
 @Composable
 private fun SettingsPage(
     state: BandLyricUiState,
+    useGlass: Boolean,
+    shellBackdrop: Backdrop,
+    bottomBarPadding: androidx.compose.ui.unit.Dp,
     onOpenPermissionSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onConnectBand: () -> Unit,
@@ -655,11 +709,13 @@ private fun SettingsPage(
     onUsePngChange: (Boolean) -> Unit,
     onOnlineLyricsChange: (Boolean) -> Unit,
     onOnlineLyricSourceChange: (Int) -> Unit,
+    onUseGlassChange: (Boolean) -> Unit,
     onThemeModeChange: (Int) -> Unit,
     onRefreshDiagnostic: () -> Unit,
     onCopyDiagnostic: () -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
+    val pageBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
 
     val themeItems = listOf(
         stringResource(R.string.theme_system),
@@ -680,15 +736,25 @@ private fun SettingsPage(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            TopAppBar(
-                title = stringResource(R.string.nav_settings),
-                scrollBehavior = scrollBehavior,
-            )
+            if (useGlass) {
+                GlassTopAppBar(
+                    title = stringResource(R.string.nav_settings),
+                    progressiveBlur = true,
+                    backdrop = pageBackdrop,
+                    scrollBehavior = scrollBehavior,
+                )
+            } else {
+                TopAppBar(
+                    title = stringResource(R.string.nav_settings),
+                    scrollBehavior = scrollBehavior,
+                )
+            }
         },
     ) { pagePadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (useGlass) Modifier.layerBackdrop(pageBackdrop) else Modifier)
                 .scrollEndHaptic()
                 .overScrollVertical(
                     onOffsetChanged = { scrollBehavior.state.overscrollOffset = it },
@@ -697,7 +763,7 @@ private fun SettingsPage(
             overscrollEffect = null,
             contentPadding = PaddingValues(
                 top = pagePadding.calculateTopPadding(),
-                bottom = pagePadding.calculateBottomPadding() + 16.dp,
+                bottom = bottomBarPadding + 16.dp,
             ),
         ) {
             // 1. 连接与权限
@@ -842,13 +908,24 @@ private fun SettingsPage(
 
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 
-                    OverlayDropdownPreference(
-                        items = lyricSourceItems,
-                        selectedIndex = state.settings.onlineLyricSourceIndex,
-                        title = stringResource(R.string.pref_online_source),
-                        enabled = state.settings.onlineLyricsEnabled,
-                        onSelectedIndexChange = onOnlineLyricSourceChange,
-                    )
+                    if (useGlass) {
+                        GlassDropdownPreference(
+                            onSelectedIndexChange = onOnlineLyricSourceChange,
+                            items = lyricSourceItems,
+                            selectedIndex = state.settings.onlineLyricSourceIndex,
+                            title = stringResource(R.string.pref_online_source),
+                            backdrop = shellBackdrop,
+                            enabled = state.settings.onlineLyricsEnabled,
+                        )
+                    } else {
+                        OverlayDropdownPreference(
+                            items = lyricSourceItems,
+                            selectedIndex = state.settings.onlineLyricSourceIndex,
+                            title = stringResource(R.string.pref_online_source),
+                            enabled = state.settings.onlineLyricsEnabled,
+                            onSelectedIndexChange = onOnlineLyricSourceChange,
+                        )
+                    }
                 }
             }
 
@@ -886,12 +963,31 @@ private fun SettingsPage(
 
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 
-                    OverlayDropdownPreference(
-                        items = themeItems,
-                        selectedIndex = state.settings.colorModeIndex,
-                        title = stringResource(R.string.pref_theme),
-                        onSelectedIndexChange = onThemeModeChange,
+                    SwitchPreference(
+                        checked = state.settings.useGlass,
+                        onCheckedChange = onUseGlassChange,
+                        title = stringResource(R.string.pref_use_glass),
+                        summary = stringResource(R.string.pref_use_glass_summary),
                     )
+
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+                    if (useGlass) {
+                        GlassDropdownPreference(
+                            onSelectedIndexChange = onThemeModeChange,
+                            items = themeItems,
+                            selectedIndex = state.settings.colorModeIndex,
+                            title = stringResource(R.string.pref_theme),
+                            backdrop = shellBackdrop,
+                        )
+                    } else {
+                        OverlayDropdownPreference(
+                            items = themeItems,
+                            selectedIndex = state.settings.colorModeIndex,
+                            title = stringResource(R.string.pref_theme),
+                            onSelectedIndexChange = onThemeModeChange,
+                        )
+                    }
                 }
             }
 

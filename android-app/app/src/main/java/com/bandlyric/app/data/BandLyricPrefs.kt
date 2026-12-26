@@ -13,6 +13,7 @@ data class BandLyricSettings(
     val usePngCover: Boolean = false,
     val onlineLyricsEnabled: Boolean = true,
     val onlineLyricSourceIndex: Int = LYRIC_SOURCE_AUTO,
+    val useGlass: Boolean = true,
     val colorModeIndex: Int = COLOR_MODE_SYSTEM
 ) {
     companion object {
@@ -36,6 +37,7 @@ object BandLyricPrefs {
     private const val KEY_USE_PNG_COVER = "use_png_cover"
     private const val KEY_ONLINE_LYRICS = "online_lyrics_enabled"
     private const val KEY_ONLINE_LYRIC_SOURCE = "online_lyric_source_index"
+    private const val KEY_USE_GLASS = "use_glass"
     private const val KEY_COLOR_MODE = "color_mode_index"
 
     @Volatile
@@ -60,6 +62,7 @@ object BandLyricPrefs {
             usePngCover = prefs.getBoolean(KEY_USE_PNG_COVER, false),
             onlineLyricsEnabled = prefs.getBoolean(KEY_ONLINE_LYRICS, true),
             onlineLyricSourceIndex = rawSource.coerceIn(BandLyricSettings.VALID_LYRIC_SOURCE_RANGE),
+            useGlass = prefs.getBoolean(KEY_USE_GLASS, true),
             colorModeIndex = rawMode.coerceIn(BandLyricSettings.VALID_COLOR_MODE_RANGE)
         )
     }
@@ -86,6 +89,12 @@ object BandLyricPrefs {
         val safe = index.coerceIn(BandLyricSettings.VALID_LYRIC_SOURCE_RANGE)
         update(context) { prefs ->
             prefs.edit().putInt(KEY_ONLINE_LYRIC_SOURCE, safe).apply()
+        }
+    }
+
+    fun setUseGlass(context: Context, enabled: Boolean) {
+        update(context) { prefs ->
+            prefs.edit().putBoolean(KEY_USE_GLASS, enabled).apply()
         }
     }
 
