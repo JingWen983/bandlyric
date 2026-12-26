@@ -265,6 +265,14 @@ let coverPending = {}
 let coverWriteChain = Promise.resolve()
 let activeCoverUri = ''
 let coverFailed = false
+let lastRequestSyncTs = 0
+let coverRetryTimer = null
+let coverRetryCount = 0
+let coverRetrySongId = ''
+let lastCoverChunkTs = 0
+const REQUEST_SYNC_DEDUPE_MS = 1800
+const COVER_RETRY_DELAY_MS = 4000
+const MAX_COVER_RETRIES = 2
 
 let lyricChunks = []
 let lyricExpected = 0
@@ -567,7 +575,7 @@ export default {
 
   onShow() {
     this.clockText = formatClockNow()
-    this.sendCommand('request_sync')
+    this.requestSyncIfNeeded(false)
   },
 
   onBackPress() {
@@ -592,6 +600,7 @@ export default {
       this.toastTimer = null
     }
     this.clearTransitionTimers()
+    this.cancelCoverRetry()
     if (lyricSlideTimer) {
       clearInterval(lyricSlideTimer)
       lyricSlideTimer = null
@@ -939,7 +948,7 @@ export default {
 
       conn.onopen = () => {
         this.connected = true
-        this.sendCommand('request_sync')
+        this.requestSyncIfNeeded(false)
       }
 
       conn.onclose = () => {
@@ -955,7 +964,7 @@ export default {
         success: (res) => {
           this.connected = res && res.status === 1
           if (this.connected) {
-            this.sendCommand('request_sync')
+            this.requestSyncIfNeeded(false)
           }
         },
         fail: () => {
@@ -968,8 +977,53 @@ export default {
     }
   },
 
+  requestSyncIfNeeded(force) {
+    const now = Date.now()
+    if (!force && now - lastRequestSyncTs < REQUEST_SYNC_DEDUPE_MS) {
+      return
+    }
+    lastRequestSyncTs = now
+    this.sendCommand('request_sync')
+  },
+
+  cancelCoverRetry() {
+    if (coverRetryTimer) {
+      clearTimeout(coverRetryTimer)
+      coverRetryTimer = null
+    }
+  },
+
+  scheduleCoverRetry(songId, delayMs) {
+    this.cancelCoverRetry()
+    if (!songId || this.coverUri) return
+    if (coverRetrySongId !== songId) {
+      coverRetrySongId = songId
+      coverRetryCount = 0
+    }
+    if (coverRetryCount >= MAX_COVER_RETRIES) return
+    const wait = typeof delayMs === 'number' && delayMs > 0 ? delayMs : COVER_RETRY_DELAY_MS
+    coverRetryTimer = setTimeout(() => {
+      coverRetryTimer = null
+      if (this.songId !== songId || this.coverUri || coverRetryCount >= MAX_COVER_RETRIES) {
+        return
+      }
+      if (lastCoverChunkTs > 0 && Date.now() - lastCoverChunkTs < 2500 && !coverFailed) {
+        this.scheduleCoverRetry(songId, 2500)
+        return
+      }
+      coverRetryCount++
+      this.requestSyncIfNeeded(true)
+      if (coverRetryCount < MAX_COVER_RETRIES) {
+        this.scheduleCoverRetry(songId, COVER_RETRY_DELAY_MS)
+      }
+    }, wait)
+  },
+
   sendCommand(action, extra, userInitiated, onFail) {
     if (!conn) {
+      if (!userInitiated && action === 'request_sync') {
+        lastRequestSyncTs = 0
+      }
       if (userInitiated) {
         this.showToast('未连接手机')
       }
@@ -987,6 +1041,9 @@ export default {
         },
         fail: (data, code) => {
           console.warn('[BandLyric] Send failed:', action, code, data)
+          if (!userInitiated && action === 'request_sync') {
+            lastRequestSyncTs = 0
+          }
           if (userInitiated) {
             this.showToast('发送失败:' + (code !== undefined ? code : ''))
             this.runDiagnosisToast()
@@ -996,6 +1053,9 @@ export default {
       })
     } catch (e) {
       console.warn('[BandLyric] Send exception:', e)
+      if (!userInitiated && action === 'request_sync') {
+        lastRequestSyncTs = 0
+      }
       if (userInitiated) {
         this.showToast('发送异常')
       }
@@ -1097,6 +1157,10 @@ export default {
       this.next6Line = ''
       this.resetCoverTransfer('', 0, 'jpg')
       this.clearCoverUi()
+      this.cancelCoverRetry()
+      coverRetrySongId = ''
+      coverRetryCount = 0
+      lastCoverChunkTs = 0
       this.updateProgressUI()
       return
     }
@@ -1120,11 +1184,19 @@ export default {
       this.next5Line = ''
       this.next6Line = ''
       this.resetCoverTransfer(this.songId, 0, 'jpg')
-      if (!data.hasCover) {
-        this.clearCoverUi()
+      this.clearCoverUi()
+      this.cancelCoverRetry()
+      coverRetrySongId = this.songId
+      coverRetryCount = 0
+      lastCoverChunkTs = 0
+      if (data.hasCover) {
+        this.scheduleCoverRetry(this.songId, COVER_RETRY_DELAY_MS)
       }
     } else if (!data.hasCover) {
+      this.cancelCoverRetry()
       this.clearCoverUi()
+    } else if (!this.coverUri && coverExpected === 0) {
+      this.scheduleCoverRetry(this.songId, COVER_RETRY_DELAY_MS)
     }
     this.updateProgressUI()
   },
@@ -1150,7 +1222,7 @@ export default {
     coverPending = {}
     coverFailed = false
     coverSeq++
-    coverTargetUri = coverExpected > 0 ? (COVER_DIR + '/cover_' + coverSeq + '.' + coverExt) : ''
+    coverTargetUri = coverExpected > 0 ? (COVER_DIR + '/cover_' + Date.now() + '_' + coverSeq + '.' + coverExt) : ''
   },
 
   resetLyricBuffer(songId, total) {
@@ -1175,6 +1247,7 @@ export default {
     if (coverFailed || index < coverNextIndex) {
       return
     }
+    lastCoverChunkTs = Date.now()
     coverPending[index] = data.chunk
     this.flushPendingCoverChunks()
   },
@@ -1199,6 +1272,7 @@ export default {
         if (!bytes) {
           coverFailed = true
           deleteFileQuietly(targetUri)
+          this.scheduleCoverRetry(this.songId, 1800)
           return
         }
         if (isFirst) {
@@ -1206,6 +1280,7 @@ export default {
           if (!detectedExt) {
             coverFailed = true
             console.warn('[BandLyric] Invalid cover image header')
+            this.scheduleCoverRetry(this.songId, 1800)
             return
           }
         }
@@ -1214,6 +1289,8 @@ export default {
             return
           }
           if (chunkIdx === total - 1) {
+            this.cancelCoverRetry()
+            coverRetryCount = 0
             const oldUri = activeCoverUri
             activeCoverUri = targetUri
             this.coverUri = targetUri
@@ -1227,6 +1304,7 @@ export default {
         coverFailed = true
         console.warn('[BandLyric] Cover write failed:', err)
         deleteFileQuietly(targetUri)
+        this.scheduleCoverRetry(this.songId, 1800)
       })
     }
   },
@@ -1290,7 +1368,7 @@ export default {
 
   onPlaybackState(data, ts) {
     if (data.songId && this.songId && data.songId !== this.songId) {
-      this.sendCommand('request_sync')
+      this.requestSyncIfNeeded(false)
       return
     }
     this.isPlaying = !!data.isPlaying
@@ -1549,6 +1627,7 @@ export default {
     syncParity = !syncParity
     this.pulseIcon('syncIconAnim', syncParity, 'icon-tap-a', 'icon-tap-b', 180)
     this.showToast('正在同步…')
+    lastRequestSyncTs = Date.now()
     this.sendCommand('request_sync', null, true)
   }
 }

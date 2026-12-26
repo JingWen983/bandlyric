@@ -33,6 +33,8 @@ interface InterconnectBridge {
     fun connect(launchApp: Boolean)
     fun sendRawJson(json: String)
     fun clearPendingQueue()
+    fun markCoverTransfer(songId: String)
+    fun isSendingCoverFor(songId: String): Boolean
     fun release()
     fun setCommandListener(listener: (action: String, data: JSONObject) -> Unit)
     fun setStatusListener(listener: (WearStatus) -> Unit)
@@ -112,6 +114,9 @@ class XiaomiInterconnectBridge : InterconnectBridge {
 
     @Volatile
     private var lastRxRaw: String = ""
+
+    @Volatile
+    private var activeCoverSongId: String? = null
 
     private var commandListener: ((String, JSONObject) -> Unit)? = null
     private var statusListener: ((WearStatus) -> Unit)? = null
@@ -554,6 +559,7 @@ class XiaomiInterconnectBridge : InterconnectBridge {
         released = true
         mainHandler.removeCallbacks(reconnectRunnable)
         sendQueue.clear()
+        activeCoverSongId = null
         releaseTxWakeLock()
         try {
             sendExecutor.shutdownNow()
@@ -563,6 +569,16 @@ class XiaomiInterconnectBridge : InterconnectBridge {
 
     override fun clearPendingQueue() {
         sendQueue.clear()
+        activeCoverSongId = null
+    }
+
+    override fun markCoverTransfer(songId: String) {
+        activeCoverSongId = songId.takeIf { it.isNotBlank() }
+    }
+
+    override fun isSendingCoverFor(songId: String): Boolean {
+        if (songId.isBlank()) return false
+        return activeCoverSongId == songId && (queueDraining.get() || sendQueue.isNotEmpty())
     }
 
     override fun sendRawJson(json: String) {
@@ -657,6 +673,7 @@ class XiaomiInterconnectBridge : InterconnectBridge {
                 if (!sentOk && !released) {
                     ready = false
                     sendQueue.clear()
+                    activeCoverSongId = null
                     triggerThrottledAutoConnect()
                     break
                 }
@@ -672,6 +689,7 @@ class XiaomiInterconnectBridge : InterconnectBridge {
             if (!released && sendQueue.isNotEmpty() && queueDraining.compareAndSet(false, true)) {
                 sendExecutor.execute { drainSendQueue() }
             } else {
+                activeCoverSongId = null
                 releaseTxWakeLock()
             }
         }
@@ -708,6 +726,9 @@ class XiaomiInterconnectBridge : InterconnectBridge {
             if (action.isNotBlank()) {
                 lastRx = action
                 emitStatus()
+                if (action == "request_sync") {
+                    data.put("_fromWatch", true)
+                }
                 commandListener?.invoke(action, data)
                 return
             }

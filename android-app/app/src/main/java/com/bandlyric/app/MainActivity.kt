@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
             val settingsFlow = remember(context) { BandLyricPrefs.observe(context) }
             val settings by settingsFlow.collectAsStateWithLifecycle()
 
-            val serviceConnected by MediaMonitorService.serviceConnected.collectAsStateWithLifecycle()
+            val listenerBound by MediaMonitorService.listenerBound.collectAsStateWithLifecycle()
             val wearStatus by MediaMonitorService.wearStatusFlow.collectAsStateWithLifecycle()
             val snapshot by MediaMonitorService.snapshotFlow.collectAsStateWithLifecycle()
             val coverPreview by MediaMonitorService.coverPreviewFlow.collectAsStateWithLifecycle()
@@ -101,18 +101,22 @@ class MainActivity : ComponentActivity() {
             }
 
             fun refreshPermissionAndService() {
-                val granted = isNotificationListenerEnabled(context) || MediaMonitorService.serviceConnected.value
+                val svc = MediaMonitorService.instance
+                val bound = MediaMonitorService.listenerBound.value
+                val granted = isNotificationListenerEnabled(context) || bound
                 permissionGranted = granted
                 batteryOptimized = isIgnoringBatteryOptimizations(context)
                 miFitnessInstalled = isMiFitnessInstalled(context)
-                if (granted && MediaMonitorService.instance == null) {
+                if (granted && !bound) {
                     requestListenerRebind(context)
+                } else if (bound && (svc == null || !svc.hasActiveController())) {
+                    svc?.reselectActiveSession()
                 }
-                diagnosticText = MediaMonitorService.instance?.buildDiagnosticReport()
+                diagnosticText = svc?.buildDiagnosticReport()
                     ?: if (granted) diagBinding else diagPlaceholder
             }
 
-            LaunchedEffect(serviceConnected) {
+            LaunchedEffect(listenerBound) {
                 refreshPermissionAndService()
             }
 
@@ -184,7 +188,7 @@ class MainActivity : ComponentActivity() {
                         permissionGranted = permissionGranted,
                         batteryOptimized = batteryOptimized,
                         miFitnessInstalled = miFitnessInstalled,
-                        serviceConnected = serviceConnected,
+                        serviceConnected = listenerBound,
                         wearStatus = wearStatus,
                         snapshot = snapshot,
                         coverPreview = coverPreview,

@@ -53,6 +53,7 @@ class MediaMonitorService : NotificationListenerService() {
     private val onlineFetchSeq = AtomicInteger(0)
 
     private var sessionManager: MediaSessionManager? = null
+    private var sessionObserverRegistered: Boolean = false
     private var activeController: MediaController? = null
     private var lastSyncedSongId: String? = null
     private var lastSyncedCoverHash: Int = 0
@@ -127,7 +128,7 @@ class MediaMonitorService : NotificationListenerService() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        _serviceConnected.value = true
+        _serviceAlive.value = true
         wearBridge.setCommandListener { action, data ->
             handler.post { handleRemoteCommand(action, data) }
         }
@@ -148,15 +149,9 @@ class MediaMonitorService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         Log.i(TAG, "NotificationListener connected")
+        _listenerBound.value = true
         ensureForegroundService()
-        sessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
-        val component = ComponentName(this, MediaMonitorService::class.java)
-        try {
-            sessionManager?.addOnActiveSessionsChangedListener(sessionsChangedListener, component)
-            pickController(sessionManager?.getActiveSessions(component))
-        } catch (e: SecurityException) {
-            Log.e(TAG, "Missing notification listener permission", e)
-        }
+        ensureSessionObserver(refreshSessions = true)
         handler.removeCallbacks(periodicCalibration)
         handler.post(periodicCalibration)
         wearBridge.connect(launchApp = false)
@@ -164,12 +159,11 @@ class MediaMonitorService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        Log.w(TAG, "NotificationListener disconnected")
+        _listenerBound.value = false
         handler.removeCallbacks(periodicCalibration)
         handler.removeCallbacks(pendingMetadataSync)
-        try {
-            sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
-        } catch (_: Throwable) {
-        }
+        removeSessionObserverQuietly()
         detachController()
         stopForegroundQuietly()
     }
@@ -177,6 +171,7 @@ class MediaMonitorService : NotificationListenerService() {
     override fun onDestroy() {
         handler.removeCallbacks(periodicCalibration)
         handler.removeCallbacks(pendingMetadataSync)
+        removeSessionObserverQuietly()
         detachController()
         stopForegroundQuietly()
         wearBridge.release()
@@ -186,10 +181,52 @@ class MediaMonitorService : NotificationListenerService() {
         }
         if (instance === this) {
             instance = null
-            _serviceConnected.value = false
+            _serviceAlive.value = false
+            _listenerBound.value = false
         }
         super.onDestroy()
     }
+
+    private fun ensureSessionObserver(refreshSessions: Boolean = true) {
+        val sm = sessionManager
+            ?: (getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager)?.also {
+                sessionManager = it
+            }
+            ?: return
+        val component = ComponentName(this, MediaMonitorService::class.java)
+        if (!sessionObserverRegistered) {
+            try {
+                sm.addOnActiveSessionsChangedListener(sessionsChangedListener, component)
+                sessionObserverRegistered = true
+            } catch (e: SecurityException) {
+                Log.e(TAG, "Missing notification listener permission", e)
+                return
+            } catch (t: Throwable) {
+                Log.w(TAG, "addOnActiveSessionsChangedListener failed", t)
+            }
+        }
+        if (refreshSessions) {
+            try {
+                pickController(sm.getActiveSessions(component))
+            } catch (e: SecurityException) {
+                Log.e(TAG, "getActiveSessions denied", e)
+            } catch (t: Throwable) {
+                Log.w(TAG, "getActiveSessions failed", t)
+            }
+        }
+    }
+
+    private fun removeSessionObserverQuietly() {
+        if (!sessionObserverRegistered && sessionManager == null) return
+        try {
+            sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
+        } catch (_: Throwable) {
+        } finally {
+            sessionObserverRegistered = false
+        }
+    }
+
+    fun hasActiveController(): Boolean = activeController != null
 
     private fun ensureNotificationChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -352,9 +389,18 @@ class MediaMonitorService : NotificationListenerService() {
         val ctrl = activeController
         when (action) {
             "request_sync" -> {
+                val fromWatch = data.optBoolean("_fromWatch", false)
+                val currentSongId = lastSnapshot?.songId.orEmpty()
+                if (currentSongId.isNotBlank() && wearBridge.isSendingCoverFor(currentSongId)) {
+                    Log.i(TAG, "Keeping active cover transfer for $currentSongId on request_sync")
+                    return
+                }
                 val now = SystemClock.elapsedRealtime()
-                if (now - lastFullSyncElapsedMs < 1_500L) return
+                if (!fromWatch && now - lastFullSyncElapsedMs < 1_500L) return
                 lastFullSyncElapsedMs = now
+                if (activeController == null && _listenerBound.value) {
+                    reselectActiveSession()
+                }
                 resendCurrentSong()
             }
             "play_pause" -> {
@@ -411,12 +457,7 @@ class MediaMonitorService : NotificationListenerService() {
     }
 
     fun reselectActiveSession() {
-        val sm = sessionManager ?: (getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager)
-        val component = ComponentName(this, MediaMonitorService::class.java)
-        try {
-            pickController(sm?.getActiveSessions(component))
-        } catch (_: Throwable) {
-        }
+        ensureSessionObserver(refreshSessions = true)
     }
 
     fun buildDiagnosticReport(): String {
@@ -747,6 +788,7 @@ class MediaMonitorService : NotificationListenerService() {
                 lastSyncedCoverHash = coverHash
                 lastSyncedCoverSongId = songId
                 lastSyncedCoverUsePng = usePng
+                wearBridge.markCoverTransfer(songId)
                 coverPayload.chunks.forEachIndexed { index, chunk ->
                     wearBridge.sendRawJson(
                         ProtocolEncoder.coverChunk(
@@ -1063,8 +1105,14 @@ class MediaMonitorService : NotificationListenerService() {
             "收藏", "喜欢", "红心", "like", "love", "heart", "favor"
         )
 
-        private val _serviceConnected = MutableStateFlow(false)
-        val serviceConnected: StateFlow<Boolean> = _serviceConnected.asStateFlow()
+        private val _serviceAlive = MutableStateFlow(false)
+        val serviceAlive: StateFlow<Boolean> = _serviceAlive.asStateFlow()
+
+        private val _listenerBound = MutableStateFlow(false)
+        val listenerBound: StateFlow<Boolean> = _listenerBound.asStateFlow()
+
+        val serviceConnected: StateFlow<Boolean>
+            get() = listenerBound
 
         private val _snapshot = MutableStateFlow<NowPlayingSnapshot?>(null)
         val snapshotFlow: StateFlow<NowPlayingSnapshot?> = _snapshot.asStateFlow()

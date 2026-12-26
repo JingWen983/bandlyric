@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -231,12 +232,18 @@ fun BandLyricScreen(
         },
         bottomBar = {
             if (useGlass) {
-                GlassNavigationBar(
-                    items = navItems,
-                    selectedIndex = selectedIndex,
-                    onSelect = { selectDestination(it) },
-                    backdrop = shellBackdrop,
-                )
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GlassNavigationBar(
+                        items = navItems,
+                        selectedIndex = selectedIndex,
+                        onSelect = { selectDestination(it) },
+                        backdrop = shellBackdrop,
+                        modifier = Modifier.widthIn(max = 220.dp),
+                    )
+                }
             } else {
                 FloatingNavigationBar(
                     color = MiuixTheme.colorScheme.surfaceContainer,
