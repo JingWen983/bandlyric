@@ -38,10 +38,10 @@
           <image class="pill-icon" src="/common/icons/prev.png"></image>
         </div>
 
-        <stack class="play-ring-stack" onclick="onPlayPause">
+        <stack class="play-ring-stack">
           <progress type="arc" class="play-arc" percent="{{progressPercent}}"></progress>
           <div class="play-inner-wrap">
-            <div class="play-inner-btn">
+            <div class="play-inner-btn" onclick="onPlayPause">
               <image if="{{isPlaying}}" class="play-icon" src="/common/icons/pause.png"></image>
               <image if="{{!isPlaying}}" class="play-icon-play" src="/common/icons/play.png"></image>
             </div>
@@ -522,11 +522,15 @@ export default {
         data: buildCommand(action, this.songId, extra),
         success: () => {
           this.connected = true
+          if (userInitiated && action === 'request_sync') {
+            this.showToast('已请求同步')
+          }
         },
         fail: (data, code) => {
           console.warn('[BandLyric] Send failed:', action, code, data)
           if (userInitiated) {
             this.showToast('发送失败:' + (code !== undefined ? code : ''))
+            this.runDiagnosisToast()
           }
           if (onFail) onFail()
         }
@@ -537,6 +541,23 @@ export default {
         this.showToast('发送异常')
       }
       if (onFail) onFail()
+    }
+  },
+
+  runDiagnosisToast() {
+    if (!conn || !conn.diagnosis) return
+    try {
+      conn.diagnosis({
+        success: (res) => {
+          const st = res && res.status
+          if (st === 1001) this.showToast('手机端未安装(1001)')
+          else if (st === 204) this.showToast('连接超时(204)')
+          else if (st && st !== 0) this.showToast('通道异常(' + st + ')')
+        },
+        fail: () => {}
+      })
+    } catch (e) {
+      // Ignore
     }
   },
 

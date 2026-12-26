@@ -36,9 +36,11 @@ data class WearStatus(
     val ready: Boolean,
     val state: String,
     val nodeId: String,
+    val listenerState: String,
     val sentCount: Int,
     val okCount: Int,
     val rxCount: Int,
     val lastRx: String,
+    val lastRxRaw: String,
     val lastError: String
 )
